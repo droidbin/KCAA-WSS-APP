@@ -9,6 +9,7 @@
     <string name="msg_back_press_exit">\'뒤로\' 버튼을 한 번 더 누르시면 종료됩니다.</string>
     <string name="msg_download_started">파일 다운로드를 시작합니다.</string>
     <string name="msg_download_failed">다운로드를 시작할 수 없습니다.</string>
+    <string name="msg_storage_permission_denied">저장공간 권한이 없어 파일을 다운로드할 수 없습니다. 권한을 허용한 뒤 다시 시도해 주세요.</string>
     <string name="msg_open_external_failed">이 링크를 열 수 있는 앱이 없습니다.</string>
     <string name="msg_file_open_failed">파일을 열지 못했습니다. 잠시 후 다시 시도해 주세요.</string>
     <string name="msg_file_no_viewer">이 파일을 열 수 있는 앱이 없습니다. PDF 뷰어를 설치해 주세요.</string>

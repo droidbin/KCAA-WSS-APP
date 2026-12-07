@@ -1,6 +1,6 @@
-# 요리광주 업무지원포털 모바일 앱 (v1.12.3)
+# 요리광주 업무지원포털 모바일 앱 (v1.12.4)
 
-[![Release](https://img.shields.io/badge/Release-v1.12.3-blue.svg)](https://github.com/droidbin/KCAA-WSS-APP/releases/tag/v1.12.3)
+[![Release](https://img.shields.io/badge/Release-v1.12.4-blue.svg)](https://github.com/droidbin/KCAA-WSS-APP/releases/tag/v1.12.4)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0+-green.svg)](https://developer.android.com)
 [![Target SDK](https://img.shields.io/badge/Target%20SDK-36-orange.svg)](https://developer.android.com)
 
@@ -16,8 +16,8 @@
 
 | 다운로드 파일 | 파일명 | 설명 |
 | :--- | :--- | :--- |
-| **정식 릴리스 APK** | **[`kcook_wss_v1.12.3.apk`](https://github.com/droidbin/KCAA-WSS-APP/releases/download/v1.12.3/kcook_wss_v1.12.3.apk)** | 사내 배포용 공식 릴리스 서명 설치 파일 |
-| **스토어 배포용 번들** | **[`app-release.aab`](https://github.com/droidbin/KCAA-WSS-APP/releases/download/v1.12.3/app-release.aab)** | Google Play Console 등록용 App Bundle |
+| **정식 릴리스 APK** | **[`kcook_wss_v1.12.4.apk`](https://github.com/droidbin/KCAA-WSS-APP/releases/download/v1.12.4/kcook_wss_v1.12.4.apk)** | 사내 배포용 공식 릴리스 서명 설치 파일 |
+| **스토어 배포용 번들** | **[`app-release.aab`](https://github.com/droidbin/KCAA-WSS-APP/releases/download/v1.12.4/app-release.aab)** | Google Play Console 등록용 App Bundle |
 
 > 📌 **첫 설치 시 안내 (사내 배포 앱)**:
 > 1. 링크 클릭 후 다운로드 진행 시 "유해한 파일일 수 있음" 경고 발생 시 **[무시하고 다운로드]** 선택
@@ -36,7 +36,7 @@
 | **마이너 업데이트** | `0.1` 단위 | `v1.1.0`, `v1.2.0` ... | 주요 기능 추가, UX/UI 디자인 시스템 개편, 로딩 고도화 |
 | **버그픽스 / 패치** | `0.0.1` 단위 | `v1.1.1`, `v1.2.1` ... | UI/UX 버그 수정, 웹뷰 대응 및 긴급 안정성 패치 |
 
-* Android 내부 빌드 번호(`versionCode`)는 스토어 및 기기 업데이트 호환성을 위해 매 릴리스마다 `+1`씩 단조 증가합니다. (현재 버전: `v1.12.3` / versionCode `30`)
+* Android 내부 빌드 번호(`versionCode`)는 스토어 및 기기 업데이트 호환성을 위해 매 릴리스마다 `+1`씩 단조 증가합니다. (현재 버전: `v1.12.4` / versionCode `31`)
 
 ---
 
@@ -59,7 +59,7 @@
 ### 0-0000. 별도 앱 설정 화면 및 알림 허브 연동 완성 (v1.7.0)
 - **네이티브 설정 화면(`settings/`)**: 포털 팝업에 주입하던 설정을 별도 화면(`SettingsActivity`)으로 분리. 알림 / 바로가기 / 관리자 / 앱 / 정보로 나뉘며 웹 페이지 상태·마크업과 무관하게 열림
 - **모든 화면에서 진입**: 포털 메인은 헤더 [설정] 버튼, 발주·증명서·법정의무교육·인사관리 같은 모듈 화면은 앱이 띄우는 작은 설정 버튼(위아래로 끌어 옮길 수 있고 위치 저장), 앱 밖에서는 런처 아이콘 길게 누르기 → "설정"
-- **새로고침 = 포털 메인으로 이동**: 당겨서 새로고침과 설정의 [포털 새로고침]은 현재 페이지를 다시 불러오지 않고 포털 메인으로 이동 (입력 중인 모듈 화면에서는 입력 내용이 사라질 수 있음)
+- **당겨서 새로고침 = 현재 화면 새로고침**: 보고 있던 화면을 그대로 다시 불러옵니다. 오류 화면에서는 실패했던 주소를 다시 열고, 아직 불러온 주소가 없으면 포털 메인을 엽니다. 오프라인이면 오류 화면을 보입니다. 설정의 [포털 새로고침]은 포털 메인으로 이동합니다 (입력 중인 모듈 화면에서는 입력 내용이 사라질 수 있음)
 - **설정 항목 추가 방법**: `settings/SettingsCatalog.kt` 의 해당 `SettingsPage` 에 `Row`(스위치/이동/동작/링크/정보)를 한 줄 더하면 화면 코드 수정 없이 나타남. 새 하위 화면은 `SettingsPage` 를 만들어 `pages` 에 넣고 `Kind.NAV` 행으로 연결. 웹을 움직이는 동작은 설정 화면이 `SettingsContract` 의 고정 액션으로 메인 화면에 요청(임의 주소·스크립트 불가)
 - **알림 공용 코드**: 권한 요청·시스템 설정·테스트 알림을 `push/PortalNotifications.kt` 로 모아 메인·설정 화면이 함께 사용
 - **기기 알림이 꺼지면 서버 등록 해제**: 서버 `DELETE /api/push/device` 호출, 다시 켜면 새로 등록. 서버가 알려 준 관리자 역할(`unified`/`reader`)을 앱 권한에 반영하고, 오프라인에서는 관리자 권한을 내리지 않음
@@ -111,7 +111,7 @@
 - **보안 및 스토리지**: DOM Storage, 세션 쿠키 영속화(`CookieManager.flush()`), 다중 창(`window.open` / `target="_blank"`) 제어
 - **레이아웃 보호**: 사용자 시스템 폰트 크기 변경에 따른 웹 UI 깨짐 방지 (`textZoom = 100`)
 - **Android 15 Edge-to-Edge 지원**: 상태바 및 시스템 네비게이션 바와의 겹침 방지 (`ViewCompat.setOnApplyWindowInsetsListener`)
-- **User-Agent 식별자**: 안드로이드 전용 앱임을 식별할 수 있는 브라우저 에이전트 주입 (`KCAAWssAndroid/1.12.3`)
+- **User-Agent 식별자**: 안드로이드 전용 앱임을 식별할 수 있는 브라우저 에이전트 주입 (`KCAAWssAndroid/1.12.4`)
 
 ### 3. 브랜드 디자인 및 가독성 최적화
 - **브랜드 로고 통일**: 포털 및 서브 시스템의 로고 요청을 앱 내장 엠블럼으로 대체하여 일관되게 표시
@@ -125,7 +125,7 @@
   - 물품 및 수업자재 발주요청서 작성
   - 카카오톡 1:1 업무지원 상담 채널
   - 수강생 증명서 발급 시스템 다이렉트 연동
-- **앱 환경 관리**: 포털 원클릭 새로고침 및 캐시/세션 초기화 기능, 앱 버전(`v1.12.3`) 자동 연동 표시
+- **앱 환경 관리**: 포털 원클릭 새로고침 및 캐시/세션 초기화 기능, 앱 버전(`v1.12.4`) 자동 연동 표시
 
 ### 5. 네이티브 파일 입출력 완벽 연동
 - **파일 업로드 (`WebChromeClient.onShowFileChooser`)**: `<input type="file">` 동작 시 **카메라 즉시 촬영(`FileProvider`)**과 **갤러리/파일 탐색기** 동시 지원. 카메라 권한은 처음 촬영이 필요할 때 요청하며, 거부해도 파일 선택은 그대로 동작 (재고 QR 스캔 등 웹 카메라도 같은 권한 사용)
@@ -149,17 +149,17 @@
 
 ### 빌드 명령어
 ```bash
-# 1. 정식 릴리스 APK 빌드 (kcook_wss_v1.12.3.apk 생성)
+# 1. 정식 릴리스 APK 빌드 (kcook_wss_v1.12.4.apk 생성)
 ./gradlew assembleRelease
 
 # 2. Google Play Store 배포용 번들 빌드 (app-release.aab 생성)
 ./gradlew bundleRelease
 
-# 3. 디버그 호환용 APK 빌드 (kcook_wss_v1.12.3_debug.apk 생성)
+# 3. 디버그 호환용 APK 빌드 (kcook_wss_v1.12.4_debug.apk 생성)
 ./gradlew assembleDebug
 ```
 
 출력 파일 경로:
-- Release APK: `app/build/outputs/apk/release/kcook_wss_v1.12.3.apk`
+- Release APK: `app/build/outputs/apk/release/kcook_wss_v1.12.4.apk`
 - Release AAB: `app/build/outputs/bundle/release/app-release.aab`
 - Debug APK: `app/build/outputs/apk/debug/kcook_wss_v1.9.1_debug.apk`

@@ -144,6 +144,22 @@ class MainActivity : AppCompatActivity() {
         pendingWebCameraRequest = null
     }
 
+    // 저장공간 권한 (Android 9 이하): 다운로드 폴더 저장에 필요하며 매니페스트에 maxSdkVersion 28 로 선언되어 있습니다.
+    /** 권한 응답을 기다리는 다운로드 시작 동작 */
+    private var pendingDownloadStart: (() -> Unit)? = null
+
+    private val storagePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val startDownload = pendingDownloadStart
+        pendingDownloadStart = null
+        if (granted) {
+            startDownload?.invoke()
+        } else {
+            Toast.makeText(this, R.string.msg_storage_permission_denied, Toast.LENGTH_LONG).show()
+        }
+    }
+
     // 알림 권한 요청 (Android 13+) — 설정 화면에서 사용자가 요청할 때만 실행
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -305,13 +321,15 @@ class MainActivity : AppCompatActivity() {
 
             // 첨부파일 다운로드 처리
             setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-                PortalDownloadHelper.enqueueDownload(
-                    context = this@MainActivity,
-                    url = url,
-                    userAgent = userAgent,
-                    contentDisposition = contentDisposition,
-                    mimeType = mimeType
-                )
+                startDownloadWithStoragePermission {
+                    PortalDownloadHelper.enqueueDownload(
+                        context = this@MainActivity,
+                        url = url,
+                        userAgent = userAgent,
+                        contentDisposition = contentDisposition,
+                        mimeType = mimeType
+                    )
+                }
             }
 
             webViewClient = PortalWebViewClient()
@@ -329,9 +347,32 @@ class MainActivity : AppCompatActivity() {
             R.color.portal_accent,
             R.color.portal_accent
         )
-        // 새로고침은 현재 페이지를 다시 불러오지 않고 포털 메인으로 이동합니다. (오프라인이면 오류 화면)
         binding.swipeRefreshLayout.setOnRefreshListener {
-            loadPortalUrl(BuildConfig.PORTAL_BASE_URL)
+            refreshCurrentPage()
+        }
+    }
+
+    /** 실패했던 메인 프레임 주소(오류 화면에서 다시 열 주소) */
+    private var failedMainFrameUrl: String? = null
+
+    /**
+     * 당겨서 새로고침: 보고 있던 화면을 그대로 다시 불러옵니다.
+     * - 오프라인: 오류 화면
+     * - 오류 화면: 실패했던 주소를 다시 엽니다 (없으면 포털 메인)
+     * - 아직 불러온 주소가 없음: 포털 메인
+     * - 그 밖: 현재 화면을 reload
+     */
+    private fun refreshCurrentPage() {
+        if (!isNetworkConnected()) {
+            failedMainFrameUrl = binding.webView.url ?: BuildConfig.PORTAL_BASE_URL
+            showErrorView()
+            return
+        }
+        val errorShown = binding.errorContainer.visibility == View.VISIBLE
+        when {
+            errorShown -> loadPortalUrl(failedMainFrameUrl ?: BuildConfig.PORTAL_BASE_URL)
+            binding.webView.url.isNullOrBlank() -> loadPortalUrl(BuildConfig.PORTAL_BASE_URL)
+            else -> binding.webView.reload()
         }
     }
 
@@ -402,6 +443,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadPortalUrl(url: String) {
         if (!isNetworkConnected()) {
+            failedMainFrameUrl = url
             showErrorView()
             return
         }
@@ -717,6 +759,22 @@ class MainActivity : AppCompatActivity() {
     private fun hasCameraPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * 첨부파일 다운로드를 시작합니다. Android 9 이하는 공용 다운로드 폴더 저장에 저장공간 권한이 필요하므로,
+     * 권한이 없으면 먼저 요청하고 허용된 뒤에 다운로드를 시작합니다. 거부하면 다운로드하지 않습니다.
+     */
+    private fun startDownloadWithStoragePermission(startDownload: () -> Unit) {
+        val needsStoragePermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
+        if (!needsStoragePermission) {
+            startDownload()
+            return
+        }
+        pendingDownloadStart = startDownload
+        storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    }
+
     /** 파일 선택창을 엽니다. 열지 못하면 웹의 파일 콜백을 해제합니다. */
     private fun launchFileChooser(contentSelectionIntent: Intent, withCamera: Boolean) {
         val chooserIntent = Intent(Intent.ACTION_CHOOSER).apply {
@@ -868,6 +926,7 @@ class MainActivity : AppCompatActivity() {
             super.onReceivedError(view, request, error)
             if (request.isForMainFrame) {
                 hasMainFrameError = true
+                failedMainFrameUrl = request.url.toString()
                 showErrorView()
             }
         }
