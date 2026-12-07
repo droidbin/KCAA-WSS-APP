@@ -122,6 +122,28 @@ class MainActivity : AppCompatActivity() {
         cameraPhotoUri = null
     }
 
+    // 카메라 권한: 매니페스트에 CAMERA 를 선언했으므로, 허용 전에는 촬영 인텐트와 웹 카메라가 모두 거부됩니다.
+    /** 권한 응답을 기다리는 파일 선택 인텐트 */
+    private var pendingContentIntent: Intent? = null
+
+    /** 권한 응답을 기다리는 웹 카메라 요청 (재고 QR 스캔 등) */
+    private var pendingWebCameraRequest: PermissionRequest? = null
+
+    private val fileCameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        // 거부해도 파일 선택창은 카메라 항목만 빼고 그대로 엽니다.
+        pendingContentIntent?.let { launchFileChooser(it, withCamera = granted) }
+        pendingContentIntent = null
+    }
+
+    private val webCameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        pendingWebCameraRequest?.let { if (granted) it.grant(it.resources) else it.deny() }
+        pendingWebCameraRequest = null
+    }
+
     // 알림 권한 요청 (Android 13+) — 설정 화면에서 사용자가 요청할 때만 실행
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -692,6 +714,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun hasCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    /** 파일 선택창을 엽니다. 열지 못하면 웹의 파일 콜백을 해제합니다. */
+    private fun launchFileChooser(contentSelectionIntent: Intent, withCamera: Boolean) {
+        val chooserIntent = Intent(Intent.ACTION_CHOOSER).apply {
+            putExtra(Intent.EXTRA_INTENT, contentSelectionIntent)
+            putExtra(Intent.EXTRA_TITLE, getString(R.string.chooser_file_upload))
+        }
+
+        cameraPhotoUri = if (withCamera) createCameraTempFileUri() else null
+        cameraPhotoUri?.let { photoUri ->
+            val takePictureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
+            }
+            chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(takePictureIntent))
+        }
+
+        try {
+            fileChooserLauncher.launch(chooserIntent)
+        } catch (e: ActivityNotFoundException) {
+            filePathCallback?.onReceiveValue(null)
+            filePathCallback = null
+            cameraPhotoUri = null
+        }
+    }
+
     // ───────────────────────── 포털 스타일/스크립트 주입 ─────────────────────────
 
     private val customCss: String by lazy { readAsset("portal_custom.css") }
@@ -829,12 +878,20 @@ class MainActivity : AppCompatActivity() {
         // 카메라/마이크 등 웹 권한은 포털 허용 도메인에만 부여
         override fun onPermissionRequest(request: PermissionRequest) {
             runOnUiThread {
-                if (PortalHosts.isTrusted(request.origin)) {
-                    request.grant(request.resources)
-                } else {
+                if (!PortalHosts.isTrusted(request.origin)) {
                     request.deny()
+                } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in request.resources && !hasCameraPermission()) {
+                    pendingWebCameraRequest?.deny()
+                    pendingWebCameraRequest = request
+                    webCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                } else {
+                    request.grant(request.resources)
                 }
             }
+        }
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) {
+            if (pendingWebCameraRequest == request) pendingWebCameraRequest = null
         }
 
         override fun onProgressChanged(view: WebView, newProgress: Int) {
@@ -855,33 +912,21 @@ class MainActivity : AppCompatActivity() {
             this@MainActivity.filePathCallback = filePathCallback
 
             val contentSelectionIntent = fileChooserParams.createIntent()
+            pendingContentIntent = null
 
-            val intentArray = mutableListOf<Intent>()
-            val tempPhotoUri = createCameraTempFileUri()
-            if (tempPhotoUri != null) {
-                cameraPhotoUri = tempPhotoUri
-                val takePictureIntent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
-                    putExtra(MediaStore.EXTRA_OUTPUT, tempPhotoUri)
-                }
-                intentArray.add(takePictureIntent)
-            }
+            // PDF·엑셀처럼 사진을 받지 않는 입력에는 카메라를 넣지 않고 권한도 묻지 않습니다.
+            val acceptsPhoto = fileChooserParams.acceptTypes.any { type ->
+                type.isBlank() || type == "*/*" || type.startsWith("image/") ||
+                    type.lowercase(Locale.ROOT) in setOf(".jpg", ".jpeg", ".png")
+            } || fileChooserParams.acceptTypes.isEmpty()
 
-            val chooserIntent = Intent(Intent.ACTION_CHOOSER).apply {
-                putExtra(Intent.EXTRA_INTENT, contentSelectionIntent)
-                putExtra(Intent.EXTRA_TITLE, getString(R.string.chooser_file_upload))
-                if (intentArray.isNotEmpty()) {
-                    putExtra(Intent.EXTRA_INITIAL_INTENTS, intentArray.toTypedArray())
-                }
+            if (acceptsPhoto && !hasCameraPermission()) {
+                pendingContentIntent = contentSelectionIntent
+                fileCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            } else {
+                launchFileChooser(contentSelectionIntent, withCamera = acceptsPhoto)
             }
-
-            return try {
-                fileChooserLauncher.launch(chooserIntent)
-                true
-            } catch (e: ActivityNotFoundException) {
-                this@MainActivity.filePathCallback = null
-                cameraPhotoUri = null
-                false
-            }
+            return true
         }
 
         // target="_blank" 또는 window.open() 팝업 링크 처리
