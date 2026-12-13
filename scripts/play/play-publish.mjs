@@ -69,14 +69,46 @@ export function redactSecrets(text, secrets = []) {
     .replace(/ya29\.[A-Za-z0-9._-]+/g, '[REDACTED]');
 }
 
+// trim() also removes a UTF-8 BOM. A JSON string that itself holds JSON is unwrapped once.
+function parseKeyJson(text) {
+  const value = JSON.parse(text.trim());
+  return typeof value === 'string' ? JSON.parse(value.trim()) : value;
+}
+
+// The parser message can quote the input, so only known phrases and numbers are copied out of it.
+function describeSyntaxError(message) {
+  const reason =
+    message.match(
+      /^(?:Unexpected (?:token|end of JSON input|number|string|non-whitespace character after JSON)|Expected (?:',' or '[\]}]'|':'|property name or '\}'|double-quoted property name)(?: after (?:property value|array element|property name))?|Unterminated string|Bad (?:control character|escaped character|Unicode escape))/,
+    )?.[0] ?? 'unrecognized parser error';
+  const position = message.match(/at position (\d+)(?: \(line \d+ column \d+\))?$/)?.[0] ?? '(position not reported)';
+  return `${reason} ${position}`;
+}
+
+function describeUnparsableKey(raw, error) {
+  return [
+    `len=${raw.length}`,
+    `firstCode=${raw.length ? raw.charCodeAt(0) : null}`,
+    `lastCode=${raw.length ? raw.charCodeAt(raw.length - 1) : null}`,
+    `lines=${raw.split(/\r\n|\r|\n/).length}`,
+    `SyntaxError: ${describeSyntaxError(error.message)}`,
+  ].join(', ');
+}
+
 export function parseServiceAccountKey(raw) {
   if (!raw?.trim()) throw new Error('Missing required secret GOOGLE_PLAY_SERVICE_ACCOUNT_KEY.');
   let key;
   try {
-    key = JSON.parse(raw);
-  } catch {
-    // The parser message would quote part of the key, so it is dropped.
-    throw new Error('Invalid GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: not valid JSON.');
+    key = parseKeyJson(raw);
+  } catch (error) {
+    try {
+      key = parseKeyJson(Buffer.from(raw.trim(), 'base64').toString('utf8'));
+    } catch {
+      // The diagnostics describe the secret as stored, not the Base64 attempt.
+      throw new Error(
+        `Invalid GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: not valid JSON or Base64 JSON (${describeUnparsableKey(raw, error)}).`,
+      );
+    }
   }
   if (!key?.client_email || !String(key.private_key ?? '').includes('PRIVATE KEY')) {
     throw new Error('Invalid GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: missing client_email or private_key.');
