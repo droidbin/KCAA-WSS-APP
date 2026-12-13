@@ -197,6 +197,67 @@ describe('auth and redaction', () => {
     assert.throws(() => parseServiceAccountKey('{"client_email":"a@b"}'), /private_key/);
   });
 
+  it('accepts BOM, double encoded and Base64 forms of the key', () => {
+    const expected = parseServiceAccountKey(KEY_JSON);
+    const base64 = (text) => Buffer.from(text, 'utf8').toString('base64');
+    const forms = {
+      bom: `﻿  ${KEY_JSON}\r\n`,
+      doubleEncoded: JSON.stringify(KEY_JSON),
+      doubleEncodedWithBom: JSON.stringify(`﻿${KEY_JSON}`),
+      base64: base64(KEY_JSON),
+      base64WithBom: `﻿${base64(`﻿${KEY_JSON}\n`)}\n`,
+      base64Wrapped: base64(KEY_JSON).replace(/.{76}/g, '$&\n'),
+      base64DoubleEncoded: base64(JSON.stringify(KEY_JSON)),
+    };
+    for (const [name, raw] of Object.entries(forms)) {
+      assert.deepEqual(parseServiceAccountKey(raw), expected, name);
+    }
+  });
+
+  it('turns literal \\n in the PEM into line breaks', () => {
+    const key = { ...JSON.parse(KEY_JSON), private_key: privateKey.replace(/\n/g, '\\n') };
+    assert.equal(parseServiceAccountKey(JSON.stringify(key)).private_key, privateKey);
+  });
+
+  const parseFailure = (raw) => {
+    try {
+      parseServiceAccountKey(raw);
+    } catch (error) {
+      return error.message;
+    }
+    return assert.fail('expected the key to be rejected');
+  };
+
+  it('describes an unparsable key with non secret diagnostics only', () => {
+    const raw = '{\n"client_email":"sekret@example.com" "private_key":"SEKRETKEY"}';
+    const message = parseFailure(raw);
+    assert.match(message, /not valid JSON/);
+    assert.ok(message.includes(`len=${raw.length}, firstCode=123, lastCode=125, lines=2`), message);
+    assert.match(message, /SyntaxError: Expected ',' or '\}' after property value at position 38 \(line 2 column 37\)/);
+    assert.ok(!/sekret|example\.com|client_email|private_key"/i.test(message), message);
+  });
+
+  it('never quotes the input, whatever the parser says', () => {
+    const inputs = [
+      'sekret-value',
+      '{"private_key": sekret-value}',
+      '"sekret-value',
+      '{"a":1} sekret-value',
+      JSON.stringify('sekret-value'),
+      Buffer.from('sekret-value').toString('base64'),
+      `${KEY_JSON}sekret-value`,
+      KEY_JSON.slice(0, -20),
+    ];
+    for (const raw of inputs) {
+      const message = parseFailure(raw);
+      assert.ok(message.includes(`len=${raw.length},`), message);
+      assert.match(message, /SyntaxError: /);
+      for (const secret of ['sekret', raw.slice(0, 8), 'BEGIN', 'iam.gserviceaccount', privateKey.split('\n')[1]]) {
+        assert.ok(!message.includes(secret), message);
+      }
+    }
+  });
+
   it('masks the private key, JWT and access token', async () => {
     const { promise, play, out } = run();
     await promise;
