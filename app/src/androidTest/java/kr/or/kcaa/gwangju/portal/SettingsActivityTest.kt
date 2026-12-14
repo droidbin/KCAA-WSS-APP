@@ -102,7 +102,10 @@ class SettingsActivityTest {
     @Test
     fun logoutAsksForConfirmationFirst() {
         ActivityScenario.launchActivityForResult<SettingsActivity>(intent()).use { scenario ->
-            clickInList("로그아웃")
+            // "로그아웃"은 관리자 카드의 상태 칩에도 있어, 버튼 ID 로 특정합니다.
+            onView(withId(R.id.settingsList))
+                .perform(RecyclerViewActions.scrollTo<RecyclerView.ViewHolder>(hasDescendant(withId(R.id.actionButton))))
+            onView(withId(R.id.actionButton)).perform(click())
             onView(withText(R.string.settings_confirm)).inRoot(isDialog()).perform(click())
 
             assertEquals(
