@@ -29,8 +29,11 @@ jobs:
         with:
           node-version: 22
 
+      - name: Check that no signing key or Firebase config is committed
+        run: node scripts/ci/check-secrets.mjs
+
       - name: Run Node script & WebView JS tests
-        run: node --test scripts/play/*.test.mjs scripts/webview/*.test.mjs
+        run: node --test scripts/ci/*.test.mjs scripts/play/*.test.mjs scripts/webview/*.test.mjs
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -44,4 +47,133 @@ jobs:
         run: >-
           bash ./gradlew --no-daemon
           -Dorg.gradle.java.home="$JAVA_HOME"
-          testDebugUnitTest assembleDebug lintDebug
+          testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
+
+      - name: Upload test and lint reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-reports
+          path: app/build/reports
+          retention-days: 7
+
+  instrumented:
+    name: Instrumented Tests (API 34)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Built before the emulator starts, so that the emulator does not compete for memory.
+      - name: Build the app and test APKs
+        run: >-
+          bash ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+          assembleDebug assembleDebugAndroidTest
+
+      # The device goes offline so that no test reaches the live portal.
+      - name: Run Espresso tests on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb shell svc wifi disable
+            adb shell svc data disable
+            bash ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" connectedDebugAndroidTest
+
+      - name: Upload instrumented test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-reports
+          path: app/build/reports/androidTests
+          retention-days: 7
+
+  release-rehearsal:
+    name: Release Signing & Push Config Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Throwaway values for a key and Firebase project that exist only in this job.
+      ANDROID_KEYSTORE_PASSWORD: ci-throwaway-password
+      ANDROID_KEY_ALIAS: ci
+      ANDROID_KEY_PASSWORD: ci-throwaway-password
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: A release without signing and push config must be refused
+        run: |
+          set -euo pipefail
+          if bash ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" help -PrequireReleaseConfig=true > guard.log 2>&1; then
+            echo "::error::The build accepted a release without keystore.properties and google-services.json."
+            exit 1
+          fi
+          grep -F "requireReleaseConfig: missing keystore.properties, google-services.json" guard.log
+
+      - name: Write throwaway signing files
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.p12" -storetype PKCS12 -alias "$ANDROID_KEY_ALIAS" \
+            -keyalg RSA -keysize 2048 -validity 1 -dname CN=CI \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD"
+          keytool -exportcert -rfc -keystore "$RUNNER_TEMP/ci.p12" -alias "$ANDROID_KEY_ALIAS" \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -file "$RUNNER_TEMP/ci-certificate.pem"
+          ANDROID_KEYSTORE_BASE64="$(base64 -w0 "$RUNNER_TEMP/ci.p12")"
+          GOOGLE_SERVICES_JSON_BASE64="$(printf '%s' '{"project_info":{"project_number":"1","project_id":"ci"},"client":[{"client_info":{"mobilesdk_app_id":"1:1:android:c1","android_client_info":{"package_name":"kr.or.kcaa.gwangju.portal"}},"api_key":[{"current_key":"ci-dummy"}]}],"configuration_version":"1"}' | base64 -w0)"
+          export ANDROID_KEYSTORE_BASE64 GOOGLE_SERVICES_JSON_BASE64
+          node scripts/play/signing-files.mjs write
+
+      - name: Build a release bundle
+        run: >-
+          bash ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+          bundleRelease -PrequireReleaseConfig=true
+
+      - name: Verify signature and push config
+        run: |
+          set -euo pipefail
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          node scripts/play/verify-release.mjs "$bundle" --cert "$RUNNER_TEMP/ci-certificate.pem"
+          # Captured in a file, so that the expected failure does not show up as an error annotation.
+          if node scripts/play/verify-release.mjs "$bundle" --cert upload_certificate.pem > other-key.log 2>&1; then
+            echo "::error::A bundle signed with another key passed the upload certificate check."
+            exit 1
+          fi
+          grep -F -q "not signed with the upload certificate" other-key.log
+          echo "A bundle signed with another key is rejected, as expected."
+
+      - name: Remove temporary signing files
+        if: always()
+        run: node scripts/play/signing-files.mjs cleanup

@@ -19,6 +19,14 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// 배포 빌드(-PrequireReleaseConfig=true)는 서명·푸시 설정이 빠진 채로 성공하면 안 됩니다.
+if (providers.gradleProperty("requireReleaseConfig").orNull == "true") {
+    val missing = listOf(keystorePropertiesFile, file("google-services.json")).filterNot { it.exists() }
+    if (missing.isNotEmpty()) {
+        throw GradleException("requireReleaseConfig: missing ${missing.joinToString { it.name }}")
+    }
+}
+
 android {
     namespace = "kr.or.kcaa.gwangju.portal"
     compileSdk = 36
@@ -92,13 +100,37 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    testOptions {
+        unitTests {
+            // Robolectric 이 매니페스트·리소스(FileProvider 등)를 읽을 수 있게 합니다.
+            isIncludeAndroidResources = true
+        }
+    }
     buildFeatures {
         viewBinding = true
         buildConfig = true
     }
 }
 
+// Robolectric 은 Android 런타임 jar 를 테스트 도중 직접 내려받아 요청 제한(HTTP 429)에 걸릴 수 있습니다.
+// Gradle 이 받아 캐시하고 Robolectric 은 그 폴더만 읽게 합니다.
+val robolectricRuntime34: Configuration by configurations.creating { isTransitive = false }
+val robolectricRuntime35: Configuration by configurations.creating { isTransitive = false }
+val robolectricRuntimeDir = layout.buildDirectory.dir("robolectric-runtime")
+val syncRobolectricRuntime by tasks.registering(Sync::class) {
+    // 같은 모듈의 두 버전이라, 하나의 configuration 에 넣으면 최신 하나만 남습니다.
+    from(robolectricRuntime34, robolectricRuntime35)
+    into(robolectricRuntimeDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(syncRobolectricRuntime)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricRuntimeDir.get().asFile.absolutePath)
+}
+
 dependencies {
+    robolectricRuntime34(libs.robolectric.android34)
+    robolectricRuntime35(libs.robolectric.android35)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
@@ -111,6 +143,9 @@ dependencies {
     implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.espresso.contrib)
 }

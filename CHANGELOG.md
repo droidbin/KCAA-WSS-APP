@@ -2,6 +2,14 @@
 
 요리광주 업무지원포털 모바일 앱의 버전별 변경 사항입니다. 버전 규칙은 `Major.Minor.Patch`이며(자세한 규칙은 [README](README.md#-버전-관리versioning-정책)), 각 버전의 설치 파일은 [GitHub Releases](https://github.com/droidbin/KCAA-WSS-APP/releases)에서 받을 수 있습니다. 항목은 사용자가 체감하는 변화 중심으로 적었습니다.
 
+## [Unreleased]
+
+### 테스트·CI (앱 동작 변경 없음)
+- JVM 단위 테스트(Robolectric)와 Espresso 계측 테스트 추가, CI 에 에뮬레이터 테스트 작업 추가
+- `-PrequireReleaseConfig=true`: `keystore.properties`·`google-services.json` 이 없으면 빌드 실패 (배포 워크플로 적용)
+- 배포 전 AAB 가 `upload_certificate.pem` 키로 서명되었고 Firebase 설정을 담았는지 검증
+- PR 마다 임시 키로 릴리스 번들을 만들어 서명·푸시 설정 경로를 점검, 커밋된 키·설정 파일 차단
+
 ## v1.12.4 · 2026-12-07 · Android 9 이하 첨부파일 저장 권한 요청 (versionCode 31)
 - **첨부파일 다운로드 권한 수정 (Android 9 이하)**: 첨부파일을 누르면 저장공간 권한을 묻도록 했습니다. 허용하면 다운로드 폴더에 저장되고, 거부하면 다운로드하지 않고 안내 메시지를 보여 줍니다. Android 10 이상은 권한을 묻지 않으므로 동작이 같습니다.
 - **당겨서 새로고침 수정**: 당겨서 새로고침하면 포털 메인으로 가던 동작을 고쳤습니다. 이제 보고 있던 화면을 그대로 다시 불러옵니다. 오류 화면에서는 실패했던 주소를 다시 엽니다. (설정의 [포털 새로고침]은 기존처럼 포털 메인으로 이동합니다.)

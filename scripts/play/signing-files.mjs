@@ -32,6 +32,56 @@ function escapeProperty(value) {
     .replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
+/** Buffer.from() silently drops invalid characters, so the secret is checked before decoding. */
+function decodeKeystore(base64) {
+  const compact = base64.replace(/\s/g, '');
+  const bytes = Buffer.from(compact, 'base64');
+  const isJks = bytes.length > 4 && bytes.readUInt32BE(0) === 0xfeedfeed;
+  const isPkcs12 = bytes.length > 2 && bytes[0] === 0x30; // DER SEQUENCE
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact) || !(isJks || isPkcs12)) {
+    throw new Error('ANDROID_KEYSTORE_BASE64 is not a base64 encoded JKS or PKCS12 keystore.');
+  }
+  return bytes;
+}
+
+export function readApplicationId(rootDir) {
+  const fallback = 'kr.or.kcaa.gwangju.portal';
+  try {
+    const gradle = readFileSync(join(rootDir, 'app/build.gradle.kts'), 'utf8');
+    return gradle.match(/applicationId\s*=\s*"([^"]+)"/)?.[1] ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Returns the Firebase app id, or throws when the file could not enable push for this app. */
+export function validateGoogleServices(text, applicationId) {
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch {
+    // The parser message would quote the file content.
+    throw new Error('google-services.json is not valid JSON.');
+  }
+  const client = config?.client?.find(
+    (c) => c?.client_info?.android_client_info?.package_name === applicationId,
+  );
+  if (!client) {
+    throw new Error(`google-services.json has no entry for ${applicationId}.`);
+  }
+  const required = {
+    project_number: config.project_info?.project_number,
+    project_id: config.project_info?.project_id,
+    mobilesdk_app_id: client.client_info.mobilesdk_app_id,
+    api_key: client.api_key?.[0]?.current_key,
+  };
+  const missing = Object.keys(required).filter((key) => !required[key]);
+  if (missing.length > 0) {
+    throw new Error(`google-services.json is missing: ${missing.join(', ')}.`);
+  }
+  return required.mobilesdk_app_id;
+}
+
 function writePrivate(path, content) {
   writeFileSync(path, content, { mode: 0o600 });
   chmodSync(path, 0o600);
@@ -43,20 +93,12 @@ export function writeSigningFiles({ env = process.env, rootDir = process.cwd() }
     throw new Error(`Missing required secret(s): ${missing.join(', ')}`);
   }
 
+  const keystore = decodeKeystore(env.ANDROID_KEYSTORE_BASE64);
   const googleServices = Buffer.from(env.GOOGLE_SERVICES_JSON_BASE64, 'base64').toString('utf8');
-  const gradle = join(rootDir, 'app/build.gradle.kts');
-  let applicationId = 'kr.or.kcaa.gwangju.portal';
-  try {
-    applicationId = readFileSync(gradle, 'utf8').match(/applicationId\s*=\s*"([^"]+)"/)?.[1] ?? applicationId;
-  } catch {
-    // keep the default
-  }
-  if (!googleServices.includes(`"${applicationId}"`)) {
-    throw new Error(`Decoded google-services.json has no entry for ${applicationId}.`);
-  }
+  validateGoogleServices(googleServices, readApplicationId(rootDir));
 
   const files = paths({ env, rootDir });
-  writePrivate(files.keystorePath, Buffer.from(env.ANDROID_KEYSTORE_BASE64, 'base64'));
+  writePrivate(files.keystorePath, keystore);
   writePrivate(files.googleServicesPath, googleServices);
   const properties = {
     RELEASE_STORE_FILE: files.keystorePath,
