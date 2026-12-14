@@ -114,10 +114,12 @@ android {
 
 // Robolectric 은 Android 런타임 jar 를 테스트 도중 직접 내려받아 요청 제한(HTTP 429)에 걸릴 수 있습니다.
 // Gradle 이 받아 캐시하고 Robolectric 은 그 폴더만 읽게 합니다.
-val robolectricRuntime: Configuration by configurations.creating { isTransitive = false }
+val robolectricRuntime34: Configuration by configurations.creating { isTransitive = false }
+val robolectricRuntime35: Configuration by configurations.creating { isTransitive = false }
 val robolectricRuntimeDir = layout.buildDirectory.dir("robolectric-runtime")
 val syncRobolectricRuntime by tasks.registering(Sync::class) {
-    from(robolectricRuntime)
+    // 같은 모듈의 두 버전이라, 하나의 configuration 에 넣으면 최신 하나만 남습니다.
+    from(robolectricRuntime34, robolectricRuntime35)
     into(robolectricRuntimeDir)
 }
 tasks.withType<Test>().configureEach {
@@ -127,7 +129,8 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
-    robolectricRuntime(libs.robolectric.android.all)
+    robolectricRuntime34(libs.robolectric.android34)
+    robolectricRuntime35(libs.robolectric.android35)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
