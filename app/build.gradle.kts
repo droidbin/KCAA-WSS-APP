@@ -112,7 +112,22 @@ android {
     }
 }
 
+// Robolectric 은 Android 런타임 jar 를 테스트 도중 직접 내려받아 요청 제한(HTTP 429)에 걸릴 수 있습니다.
+// Gradle 이 받아 캐시하고 Robolectric 은 그 폴더만 읽게 합니다.
+val robolectricRuntime: Configuration by configurations.creating { isTransitive = false }
+val robolectricRuntimeDir = layout.buildDirectory.dir("robolectric-runtime")
+val syncRobolectricRuntime by tasks.registering(Sync::class) {
+    from(robolectricRuntime)
+    into(robolectricRuntimeDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(syncRobolectricRuntime)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricRuntimeDir.get().asFile.absolutePath)
+}
+
 dependencies {
+    robolectricRuntime(libs.robolectric.android.all)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)

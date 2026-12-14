@@ -14,6 +14,8 @@ junitVersion = "1.2.1"
 espressoCore = "3.6.1"
 robolectric = "4.14.1"
 testCore = "1.6.1"
+# Robolectric 이 sdk=34 에서 쓰는 Android 런타임. robolectric 버전을 올리면 함께 확인합니다.
+robolectricAndroidAll = "14-robolectric-10818077-i7"
 firebaseBom = "33.7.0"
 googleServices = "4.4.2"
 
@@ -34,6 +36,7 @@ androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-co
 androidx-espresso-contrib = { group = "androidx.test.espresso", name = "espresso-contrib", version.ref = "espressoCore" }
 androidx-test-core = { group = "androidx.test", name = "core", version.ref = "testCore" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+robolectric-android-all = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroidAll" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
