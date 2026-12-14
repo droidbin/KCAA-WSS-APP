@@ -19,6 +19,14 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// 배포 빌드(-PrequireReleaseConfig=true)는 서명·푸시 설정이 빠진 채로 성공하면 안 됩니다.
+if (providers.gradleProperty("requireReleaseConfig").orNull == "true") {
+    val missing = listOf(keystorePropertiesFile, file("google-services.json")).filterNot { it.exists() }
+    if (missing.isNotEmpty()) {
+        throw GradleException("requireReleaseConfig: missing ${missing.joinToString { it.name }}")
+    }
+}
+
 android {
     namespace = "kr.or.kcaa.gwangju.portal"
     compileSdk = 36
@@ -92,6 +100,12 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    testOptions {
+        unitTests {
+            // Robolectric 이 매니페스트·리소스(FileProvider 등)를 읽을 수 있게 합니다.
+            isIncludeAndroidResources = true
+        }
+    }
     buildFeatures {
         viewBinding = true
         buildConfig = true
@@ -111,6 +125,9 @@ dependencies {
     implementation(libs.firebase.messaging)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.espresso.contrib)
 }

@@ -449,12 +449,22 @@ describe('API flow', () => {
 });
 
 describe('signing files', () => {
+  const b64 = (v) => Buffer.from(v).toString('base64');
+  const keystore = Buffer.from([0xfe, 0xed, 0xfe, 0xed, 1, 2, 3]);
+  const googleServices = (over = {}) => ({
+    project_info: { project_number: '123', project_id: 'p' },
+    client: [{
+      client_info: { mobilesdk_app_id: '1:123:android:abc', android_client_info: { package_name: PKG } },
+      api_key: [{ current_key: 'k' }],
+    }],
+    ...over,
+  });
   const env = (dir) => ({
-    ANDROID_KEYSTORE_BASE64: Buffer.from('jks-bytes').toString('base64'),
+    ANDROID_KEYSTORE_BASE64: b64(keystore),
     ANDROID_KEYSTORE_PASSWORD: 'pa\\ss=#:!word',
     ANDROID_KEY_ALIAS: '업로드',
     ANDROID_KEY_PASSWORD: ' lead',
-    GOOGLE_SERVICES_JSON_BASE64: Buffer.from(`{"package_name":"${PKG}"}`).toString('base64'),
+    GOOGLE_SERVICES_JSON_BASE64: b64(JSON.stringify(googleServices())),
     RUNNER_TEMP: dir,
   });
 
@@ -463,7 +473,7 @@ describe('signing files', () => {
     mkdirSync(join(dir, 'app'));
     const { keystorePath, propertiesPath, googleServicesPath } = writeSigningFiles({ env: env(dir), rootDir: dir });
     assert.ok(readFileSync(googleServicesPath, 'utf8').includes(PKG));
-    assert.equal(readFileSync(keystorePath, 'utf8'), 'jks-bytes');
+    assert.deepEqual(readFileSync(keystorePath), keystore);
     assert.equal(statSync(keystorePath).mode & 0o777, 0o600);
     const text = readFileSync(propertiesPath, 'latin1');
     assert.match(text, /^RELEASE_STORE_FILE=/m);
@@ -492,6 +502,40 @@ describe('signing files', () => {
     );
     assert.ok(!existsSync(join(dir, 'keystore.properties')));
   });
+
+  const rejects = (over, pattern) => {
+    const dir = tempDir();
+    mkdirSync(join(dir, 'app'));
+    assert.throws(() => writeSigningFiles({ env: { ...env(dir), ...over }, rootDir: dir }), pattern);
+    assert.ok(!existsSync(join(dir, 'keystore.properties')));
+    assert.ok(!existsSync(join(dir, 'app/google-services.json')));
+  };
+
+  it('accepts a PKCS12 keystore and base64 wrapped over several lines', () => {
+    const dir = tempDir();
+    mkdirSync(join(dir, 'app'));
+    const p12 = Buffer.concat([Buffer.from([0x30, 0x82]), Buffer.alloc(90, 7)]);
+    const wrapped = b64(p12).replace(/(.{60})/g, '$1\n');
+    const { keystorePath } = writeSigningFiles({ env: { ...env(dir), ANDROID_KEYSTORE_BASE64: wrapped }, rootDir: dir });
+    assert.deepEqual(readFileSync(keystorePath), p12);
+  });
+
+  it('rejects a keystore secret that is not a keystore', () => {
+    rejects({ ANDROID_KEYSTORE_BASE64: b64('just text') }, /ANDROID_KEYSTORE_BASE64/);
+    rejects({ ANDROID_KEYSTORE_BASE64: '-----BEGIN CERTIFICATE-----' }, /ANDROID_KEYSTORE_BASE64/);
+  });
+
+  it('rejects a google-services.json that cannot enable push', () => {
+    const secret = (v) => ({ GOOGLE_SERVICES_JSON_BASE64: b64(typeof v === 'string' ? v : JSON.stringify(v)) });
+    rejects(secret(`{"package_name":"${PKG}"`), /not valid JSON/);
+    rejects(secret(googleServices({ project_info: {} })), /project_number/);
+    const noKey = googleServices();
+    noKey.client[0].api_key = [];
+    rejects(secret(noKey), /api_key/);
+    const noId = googleServices();
+    delete noId.client[0].client_info.mobilesdk_app_id;
+    rejects(secret(noId), /mobilesdk_app_id/);
+  });
 });
 
 describe('workflow file', () => {
@@ -517,6 +561,17 @@ describe('workflow file', () => {
       'GOOGLE_SERVICES_JSON_BASE64',
     ]);
     assert.deepEqual([...new Set([...yml.matchAll(/vars\.(\w+)/g)].map((m) => m[1]))], ['PLAY_PACKAGE_NAME']);
+  });
+
+  it('refuses to build or upload a release without signing and push config', () => {
+    const build = job('build');
+    assert.match(build, /bundleRelease -PrequireReleaseConfig=true/);
+    const verify = build.indexOf('verify-release.mjs');
+    assert.ok(verify > build.indexOf('bundleRelease'));
+    assert.match(build, /verify-release\.mjs[\s\S]*--cert upload_certificate\.pem/);
+    // google-services.json is still needed by the check, so cleanup comes after it.
+    assert.ok(verify < build.indexOf('signing-files.mjs cleanup'));
+    assert.ok(verify < build.indexOf('play-publish.mjs\n', verify));
   });
 
   it('cleans signing files even on failure and overrides the Windows java home', () => {

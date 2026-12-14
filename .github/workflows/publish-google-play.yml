@@ -143,21 +143,23 @@ jobs:
 
       # gradle.properties pins a Windows JDK path, so it is overridden here.
       - name: Build release bundle
-        run: bash ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" bundleRelease
+        run: >-
+          bash ./gradlew --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+          bundleRelease -PrequireReleaseConfig=true
+
+      - name: Verify upload key signature and push config
+        run: >-
+          node scripts/play/verify-release.mjs app/build/outputs/bundle/release/app-release.aab
+          --cert upload_certificate.pem
 
       - name: Remove temporary signing files
         if: always()
         run: node scripts/play/signing-files.mjs cleanup
 
-      - name: Verify signature and compute SHA-256
+      - name: Compute SHA-256
         run: |
           set -euo pipefail
           cd app/build/outputs/bundle/release
-          verification="$(jarsigner -verify app-release.aab)"
-          if ! grep -q "jar verified" <<<"$verification"; then
-            echo "::error::app-release.aab is not signed."
-            exit 1
-          fi
           sha256sum app-release.aab | tee app-release.aab.sha256
           {
             echo "## AAB SHA-256"
