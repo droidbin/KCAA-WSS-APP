@@ -94,14 +94,14 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minHeight="@dimen/button_height"
-            android:textColor="@color/portal_surface"
+            android:textColor="@color/portal_on_accent"
             android:textSize="14sp"
             android:textStyle="bold"
-            app:backgroundTint="@color/portal_accent"
+            app:backgroundTint="@color/portal_accent_btn"
             app:cornerRadius="@dimen/radius_sm"
             app:icon="@drawable/ic_lucide_external_link"
             app:iconGravity="textEnd"
             app:iconSize="18dp"
-            app:iconTint="@color/portal_surface" />
+            app:iconTint="@color/portal_on_accent" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

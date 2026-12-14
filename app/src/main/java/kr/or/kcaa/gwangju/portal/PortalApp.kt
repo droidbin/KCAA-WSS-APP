@@ -2,6 +2,7 @@ package kr.or.kcaa.gwangju.portal
 
 import android.app.Application
 import android.webkit.CookieManager
+import androidx.appcompat.app.AppCompatDelegate
 
 /**
  * 앱 프로세스 시작 시 WebView 세션 쿠키(만료 시각이 없는 쿠키)를 폐기한다.
@@ -15,6 +16,7 @@ import android.webkit.CookieManager
 class PortalApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         clearSessionCookies()
     }
 

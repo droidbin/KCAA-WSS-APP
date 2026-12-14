@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import kr.or.kcaa.gwangju.portal.BuildConfig
 import kr.or.kcaa.gwangju.portal.push.PortalPush
 import kr.or.kcaa.gwangju.portal.util.BlobFileOpener
+import kr.or.kcaa.gwangju.portal.util.SystemBarTheme
 import org.json.JSONObject
 
 /**
@@ -33,7 +34,8 @@ class PortalJsBridge(
     private val onOpenSettings: () -> Unit,
     private val onPortalAdminChanged: (Boolean) -> Unit,
     private val onPortalLinksChanged: (String) -> Unit,
-    private val onBlobFileReady: (Uri?) -> Unit
+    private val onBlobFileReady: (Uri?) -> Unit,
+    private val onThemeChanged: (Boolean) -> Unit
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -126,6 +128,12 @@ class PortalJsBridge(
     @JavascriptInterface
     fun setModalOpen(open: Boolean) = runTrusted { onModalStateChanged(open) }
 
+    /** 웹 테마('dark' | 'light') 변경 전달 — 상태바·내비게이션 바 색상과 아이콘 밝기를 동기화합니다. */
+    @JavascriptInterface
+    fun onThemeChange(theme: String) = runTrusted {
+        SystemBarTheme.parseWebTheme(theme)?.let { dark -> onThemeChanged(dark) }
+    }
+
     @JavascriptInterface
     fun reloadPortal()= runTrusted { onReloadRequested() }
 
@@ -141,5 +149,6 @@ class PortalJsBridge(
 
     companion object {
         const val BRIDGE_NAME = "AndroidPortalBridge"
+        const val ALIAS_BRIDGE_NAME = "AndroidBridge"
     }
 }

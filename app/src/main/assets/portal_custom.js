@@ -1,11 +1,23 @@
 (() => {
   'use strict';
 
-  const bridge = window.AndroidPortalBridge;
+  const bridge = window.AndroidPortalBridge || window.AndroidBridge;
 
   // 앱 설정은 네이티브 화면(SettingsActivity)으로 분리되었습니다.
-  // 이 스크립트는 포털 화면 쪽 일만 합니다: 로고·헤더 정리, [설정] 버튼 연결,
+  // 이 스크립트는 포털·모듈 화면 쪽 일만 합니다: 로고·헤더 정리, .kc-actions 내 [설정] 버튼 연결·주입,
+  // 웹 테마('dark'|'light') 변경을 네이티브 시스템 바에 동기화,
   // 관리자 로그인 상태와 바로가기 주소를 네이티브에 알려 주기, 앱에서 필요 없는 웹 설치 안내 숨기기.
+
+  // PortalHosts.TRUSTED_HOSTS / kcaa-session.js INTERNAL_ORIGINS 와 동기화된 내부 도메인 목록
+  const INTERNAL_ORIGINS = new Set([
+    'https://gwangju-work-portal.pages.dev',
+    'https://gwangju-training-migration.pages.dev',
+    'https://gwangju-student-certificates.pages.dev',
+    'https://gwangju-orders-migration.pages.dev',
+    'https://gwangju-hr-migration.pages.dev',
+    'https://gwangju-inventory.pages.dev',
+  ]);
+  const MODULE_SETTINGS_BTN_ID = 'kc-app-settings-btn';
 
   // 설정 화면의 바로가기 주소: 포털 화면에 같은 링크가 있으면 그 주소를 네이티브에 알려 줍니다.
   // (없는 키는 네이티브가 기본 주소를 사용 — 포털 링크가 바뀌어도 앱이 따라감)
@@ -40,7 +52,46 @@
     });
   }
 
-  // 2. 헤더 버튼 문구를 모바일 폭에 맞게 정리 (포털과 같이 텍스트만 사용)
+  // 2. 헤더 버튼 정리 및 모듈 화면(.kc-actions) 내 [설정] 버튼 주입
+  function applyModuleSettingsButton() {
+    if (!bridge?.openAppSettings || !INTERNAL_ORIGINS.has(location.origin)) return;
+
+    const pwaOpen = document.getElementById('pwa-open');
+    const existing = document.getElementById(MODULE_SETTINGS_BTN_ID);
+    if (pwaOpen) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const actions =
+      document.querySelector('.kc-header .kc-actions:not(#admin-menu)') ||
+      document.querySelector('.kc-actions:not(#admin-menu)');
+    if (!actions) return;
+
+    let btn = existing;
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = MODULE_SETTINGS_BTN_ID;
+      btn.className = 'kc-btn';
+      btn.textContent = '설정';
+      btn.setAttribute('aria-label', '앱 설정');
+      btn.dataset.appSettings = '1';
+    }
+
+    const themeToggle = actions.querySelector('.kc-theme-toggle');
+    if (btn.parentNode !== actions) {
+      if (themeToggle) actions.insertBefore(btn, themeToggle);
+      else actions.appendChild(btn);
+    } else if (themeToggle && btn.nextElementSibling !== themeToggle) {
+      const followingMask = typeof Node !== 'undefined' ? Node.DOCUMENT_POSITION_FOLLOWING : 4;
+      if (typeof themeToggle.compareDocumentPosition === 'function' &&
+          (themeToggle.compareDocumentPosition(btn) & followingMask)) {
+        actions.insertBefore(btn, themeToggle);
+      }
+    }
+  }
+
   function applyHeaderEnhancements() {
     const pwaOpen = document.getElementById('pwa-open');
     if (pwaOpen && pwaOpen.dataset.enhanced !== '1') {
@@ -55,17 +106,61 @@
       adminCtrl.setAttribute('aria-label', '관리자 페이지');
       adminCtrl.dataset.enhanced = '1';
     }
+
+    applyModuleSettingsButton();
   }
 
-  // 3. 포털 헤더의 [설정] 버튼은 포털 팝업 대신 앱 설정 화면을 엽니다.
+  // 3. 포털·모듈 헤더의 [설정] 버튼은 앱 설정 화면을 엽니다.
   //    캡처 단계에서 가로채 포털의 기존 동작(팝업 열기)이 실행되지 않게 합니다.
   document.addEventListener('click', event => {
     const target = event.target;
-    if (!bridge?.openAppSettings || !(target instanceof Element) || !target.closest('#pwa-open')) return;
+    if (!bridge?.openAppSettings || !(target instanceof Element) ||
+        !target.closest('#pwa-open, #' + MODULE_SETTINGS_BTN_ID)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     bridge.openAppSettings();
   }, true);
+
+  // 3-1. 웹 테마('dark'|'light') 감지 및 네이티브 시스템 바 동기화
+  let lastReportedTheme = '';
+  function resolveWebTheme() {
+    const dt = document.documentElement?.dataset?.theme;
+    if (dt === 'dark' || dt === 'light') return dt;
+    if (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      return 'dark';
+    }
+    return 'light';
+  }
+
+  function syncWebTheme(force = false) {
+    const theme = resolveWebTheme();
+    if (!force && theme === lastReportedTheme) return;
+    lastReportedTheme = theme;
+    const themeBridge = window.AndroidBridge?.onThemeChange
+      ? window.AndroidBridge
+      : window.AndroidPortalBridge;
+    themeBridge?.onThemeChange?.(theme);
+  }
+
+  if (typeof MutationObserver === 'function' && document.documentElement) {
+    new MutationObserver(() => syncWebTheme()).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+  }
+  if (typeof window.matchMedia === 'function') {
+    const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    if (typeof darkQuery.addEventListener === 'function') {
+      darkQuery.addEventListener('change', () => syncWebTheme());
+    } else if (typeof darkQuery.addListener === 'function') {
+      darkQuery.addListener(() => syncWebTheme());
+    }
+  }
+  window.addEventListener('pageshow', () => syncWebTheme(true));
+  window.addEventListener('storage', event => {
+    if (!event.key || event.key === 'kcaa-theme') syncWebTheme();
+  });
 
   // 4. 포털 관리자 세션으로 권한을 확인해 네이티브에 알립니다. 확인하지 못하면 아무것도 바꾸지 않습니다.
   //    (세션이 끝나도 서버가 기기의 관리자 역할을 유지하는 동안의 권한 처리는 네이티브가 합니다.)
@@ -155,6 +250,7 @@
 
   function runAll() {
     try {
+      syncWebTheme();
       syncModalState();
       hideAppInstallBanners();
       applyLogo();

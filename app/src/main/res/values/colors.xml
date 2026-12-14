@@ -3,6 +3,8 @@
     <!-- 요리광주 업무지원포털 디자인 토큰 (운영 포털 화면의 실제 적용 스타일 기준) -->
     <color name="portal_title">#243E60</color>          <!-- 다이얼로그/섹션 제목 -->
     <color name="portal_accent">#2563EB</color>         <!-- 주 버튼, 링크 -->
+    <color name="portal_accent_btn">#2563EB</color>     <!-- 주요 채움 버튼 배경 -->
+    <color name="portal_on_accent">#FFFFFF</color>      <!-- 주요 채움 버튼 위 글자/아이콘 -->
     <color name="portal_accent_strong">#2455BA</color>  <!-- 보조 링크 글자, 눌림 -->
     <color name="portal_accent_soft">#EFF4FF</color>    <!-- 아이콘 박스, 보조 링크 배경 -->
     <color name="portal_background">#F6F7F9</color>     <!-- 페이지 배경 -->
