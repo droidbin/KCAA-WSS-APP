@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 요리광주 업무지원포털 다크모드 디자인 토큰 (웹 kcaa-shell.css 다크 팔레트 동기화) -->
+    <color name="portal_title">#F2F4F7</color>          <!-- 다이얼로그/섹션 제목 -->
+    <color name="portal_accent">#60A5FA</color>         <!-- 링크, 아이콘 강조 -->
+    <color name="portal_accent_btn">#2563EB</color>     <!-- 주요 채움 버튼 배경 -->
+    <color name="portal_on_accent">#FFFFFF</color>      <!-- 주요 채움 버튼 위 글자/아이콘 -->
+    <color name="portal_accent_strong">#93C5FD</color>  <!-- 보조 링크 글자, 눌림 -->
+    <color name="portal_accent_soft">#172554</color>    <!-- 아이콘 박스, 보조 링크 배경 -->
+    <color name="portal_background">#0D1117</color>     <!-- 페이지 배경 (kc-page) -->
+    <color name="portal_surface">#161B22</color>        <!-- 헤더, 패널 (kc-surface) -->
+    <color name="portal_line">#2D3748</color>           <!-- 패널/헤더 테두리 (kc-line) -->
+    <color name="portal_button_border">#374151</color>  <!-- 보조 버튼 테두리 (kc-input-line) -->
+    <color name="text_primary">#F2F4F7</color>          <!-- kc-ink -->
+    <color name="text_body">#C9D1D9</color>             <!-- kc-text-2 -->
+    <color name="text_secondary">#9CA3AF</color>        <!-- kc-muted -->
+    <color name="text_muted">#6B7280</color>
+    <color name="text_success">#6EE7B7</color>          <!-- kc-success-ink -->
+    <color name="portal_success_soft">#064E3B</color>   <!-- kc-success-bg -->
+    <color name="text_warn">#FCD34D</color>             <!-- kc-warning-ink -->
+    <color name="portal_warn_soft">#451A03</color>      <!-- kc-warning-bg -->
+    <color name="text_danger">#FCA5A5</color>           <!-- kc-danger-ink -->
+    <color name="portal_danger_soft">#450A0A</color>    <!-- kc-danger-bg -->
+    <color name="portal_accent_hover">#3B82F6</color>   <!-- 주요 버튼 눌림 -->
+    <color name="portal_surface_soft">#1F2937</color>   <!-- kc-surface-soft -->
+    <color name="portal_line_soft">#2D3748</color>      <!-- 행 구분선 -->
+</resources>

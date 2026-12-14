@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- 요리광주 업무지원포털 기본 앱 테마 (포털이 라이트 테마 전용이므로 라이트로 고정) -->
-    <style name="Theme.GwangjuWorkPortal" parent="Theme.Material3.Light.NoActionBar">
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- 요리광주 업무지원포털 기본 앱 테마 (DayNight: OS 다크모드를 웹 prefers-color-scheme 에 정상 전달) -->
+    <style name="Theme.GwangjuWorkPortal" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/portal_accent</item>
-        <item name="colorOnPrimary">@color/portal_surface</item>
+        <item name="colorOnPrimary">@color/portal_on_accent</item>
         <item name="colorSecondary">@color/portal_title</item>
         <item name="android:colorBackground">@color/portal_background</item>
         <item name="android:windowBackground">@color/portal_background</item>
         <item name="colorSurface">@color/portal_surface</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorOutline">@color/portal_line</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">@bool/is_light_theme</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/is_light_theme</item>
+        <!-- OEM/시스템 강제 반전 비활성화 (웹 자체 다크 CSS 토큰과 이중 반전 방지) -->
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
         <!-- 글꼴: 포털과 같은 Pretendard (네이티브 화면·대화상자 공통) -->
         <item name="android:fontFamily">@font/pretendard</item>
         <item name="fontFamily">@font/pretendard</item>

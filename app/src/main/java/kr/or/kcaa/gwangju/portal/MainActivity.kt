@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -47,6 +48,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import kr.or.kcaa.gwangju.portal.bridge.PortalJsBridge
 import kr.or.kcaa.gwangju.portal.databinding.ActivityMainBinding
 import kr.or.kcaa.gwangju.portal.push.PortalNotifications
@@ -56,6 +59,7 @@ import kr.or.kcaa.gwangju.portal.settings.SettingsContract
 import kr.or.kcaa.gwangju.portal.util.BlobFileOpener
 import kr.or.kcaa.gwangju.portal.util.PortalDownloadHelper
 import kr.or.kcaa.gwangju.portal.util.PortalHosts
+import kr.or.kcaa.gwangju.portal.util.SystemBarTheme
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -95,6 +99,9 @@ class MainActivity : AppCompatActivity() {
     private var pendingPortalClick: String? = null
 
     private var isKeyboardVisible: Boolean = false
+
+    /** 웹 JS 브릿지(`onThemeChange`)가 전달한 테마. 아직 전달 전이면 OS 다크모드를 따릅니다. */
+    private var webDarkThemeOverride: Boolean? = null
 
     // 파일/카메라 선택 결과 콜백
     private val fileChooserLauncher = registerForActivityResult(
@@ -215,10 +222,18 @@ class MainActivity : AppCompatActivity() {
         targetUrlFrom(intent)?.let { loadPortalUrl(it) }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateSystemBarAppearance(newConfig)
+    }
+
+    private fun isSystemDarkMode(config: Configuration = resources.configuration): Boolean =
+        (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
     /**
      * Edge-to-Edge(Android 15+ 강제) 환경에서 상태바/내비게이션 바 영역을 별도 스크림 뷰로 칠합니다.
-     * - 상태바: 포털 헤더와 같은 흰색(웹 화면) / 로딩·오류 화면에서는 페이지 배경색
-     * - 내비게이션 바: 포털 페이지 배경(#F6F7F9)과 같은 색, 아이콘은 항상 어둡게
+     * - 라이트 모드: 상태바 #FFFFFF, 내비게이션 바 #F6F7F9, 어두운 아이콘
+     * - 다크 모드: 상태바 #161B22, 내비게이션 바 #0D1117, 밝은 아이콘
      * 키보드(IME)가 올라오면 하단 여백을 키보드 높이만큼 확보합니다.
      */
     private fun setupSystemBars() {
@@ -239,19 +254,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** 로딩/오류 오버레이 노출 여부에 따라 상태바 배경색을 맞춤 (포털이 밝은 테마이므로 아이콘은 항상 어둡게) */
-    private fun updateSystemBarAppearance() {
+    /** 로딩/오류 오버레이 여부와 현재 웹·OS 테마에 맞춰 상태바·내비게이션 바 색상과 아이콘 밝기를 갱신합니다. */
+    private fun updateSystemBarAppearance(config: Configuration = resources.configuration) {
         val overlayShown = binding.loadingOverlay.visibility == View.VISIBLE ||
             binding.errorContainer.visibility == View.VISIBLE
-        binding.statusBarScrim.setBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (overlayShown) R.color.portal_background else R.color.portal_surface
-            )
+        val appearance = SystemBarTheme.resolve(
+            overlayShown = overlayShown,
+            systemDark = isSystemDarkMode(config),
+            webDarkOverride = webDarkThemeOverride
         )
+        binding.statusBarScrim.setBackgroundColor(appearance.statusBarColor)
+        binding.navBarScrim.setBackgroundColor(appearance.navBarColor)
+        binding.webView.setBackgroundColor(appearance.navBarColor)
+        binding.progressBar.trackColor = appearance.statusBarColor
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
+            isAppearanceLightStatusBars = appearance.lightStatusBars
+            isAppearanceLightNavigationBars = appearance.lightNavigationBars
         }
         updateSettingsFab()
     }
@@ -282,39 +300,60 @@ class MainActivity : AppCompatActivity() {
 
                 // 포털 서버에서 안드로이드 전용 웹뷰임을 식별할 수 있도록 User-Agent 확장
                 userAgentString = "$userAgentString KCAAWssAndroid/${BuildConfig.VERSION_NAME}"
+
+                // DayNight 앱 테마를 통해 prefers-color-scheme: dark 를 웹에 정상 전달하되,
+                // 웹 자체 다크 CSS 토큰과의 이중 반전을 막기 위해 WebView 강제 반전은 비활성화합니다.
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                    WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, false)
+                }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+                    WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)
+                ) {
+                    @Suppress("DEPRECATION")
+                    WebSettingsCompat.setForceDark(this, WebSettingsCompat.FORCE_DARK_OFF)
+                }
             }
 
-            // 웹-네이티브 브릿지 연결 (window.AndroidPortalBridge) — 포털 허용 도메인에서만 동작
-            addJavascriptInterface(
-                PortalJsBridge(
-                    context = this@MainActivity,
-                    isTrustedContext = { isCurrentPageTrusted },
-                    // 새로고침은 현재 페이지가 아니라 포털 메인으로 이동
-                    onReloadRequested = { loadPortalUrl(BuildConfig.PORTAL_BASE_URL) },
-                    onClearCacheRequested = {
-                        clearCache(true)
-                        clearHistory()
-                        loadPortalUrl(BuildConfig.PORTAL_BASE_URL)
-                    },
-                    onRequestNotificationPermission = { requestNotificationPermission() },
-                    onOpenNotificationSettings = { openNotificationSettings() },
-                    onSendTestNotification = { showTestNotification() },
-                    onModalStateChanged = { open ->
-                        isWebModalOpen = open
-                        updateSwipeRefreshEnabled()
-                    },
-                    onPushTypeResult = { type, enabled, saved -> dispatchPushTypeResult(type, enabled, saved) },
-                    onOpenSettings = { openSettings() },
-                    onPortalAdminChanged = { admin -> portalAdmin = admin },
-                    onPortalLinksChanged = { json ->
-                        portalLinksJson = json
-                        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                            .edit().putString(KEY_PORTAL_LINKS, json).apply()
-                    },
-                    onBlobFileReady = { uri -> BlobFileOpener.open(this@MainActivity, uri) }
-                ),
-                PortalJsBridge.BRIDGE_NAME
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isForceDarkAllowed = false
+            }
+
+            // 웹-네이티브 브릿지 연결 (window.AndroidPortalBridge / window.AndroidBridge) — 포털 허용 도메인에서만 동작
+            val jsBridge = PortalJsBridge(
+                context = this@MainActivity,
+                isTrustedContext = { isCurrentPageTrusted },
+                // 새로고침은 현재 페이지가 아니라 포털 메인으로 이동
+                onReloadRequested = { loadPortalUrl(BuildConfig.PORTAL_BASE_URL) },
+                onClearCacheRequested = {
+                    clearCache(true)
+                    clearHistory()
+                    loadPortalUrl(BuildConfig.PORTAL_BASE_URL)
+                },
+                onRequestNotificationPermission = { requestNotificationPermission() },
+                onOpenNotificationSettings = { openNotificationSettings() },
+                onSendTestNotification = { showTestNotification() },
+                onModalStateChanged = { open ->
+                    isWebModalOpen = open
+                    updateSwipeRefreshEnabled()
+                },
+                onPushTypeResult = { type, enabled, saved -> dispatchPushTypeResult(type, enabled, saved) },
+                onOpenSettings = { openSettings() },
+                onPortalAdminChanged = { admin -> portalAdmin = admin },
+                onPortalLinksChanged = { json ->
+                    portalLinksJson = json
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit().putString(KEY_PORTAL_LINKS, json).apply()
+                },
+                onBlobFileReady = { uri -> BlobFileOpener.open(this@MainActivity, uri) },
+                onThemeChanged = { dark ->
+                    if (webDarkThemeOverride != dark) {
+                        webDarkThemeOverride = dark
+                        updateSystemBarAppearance()
+                    }
+                }
             )
+            addJavascriptInterface(jsBridge, PortalJsBridge.BRIDGE_NAME)
+            addJavascriptInterface(jsBridge, PortalJsBridge.ALIAS_BRIDGE_NAME)
 
             // 스크롤이 최상단에 있을 때만 당겨서 새로고침(SwipeRefresh)이 동작하도록 설정
             setOnScrollChangeListener { _, _, _, _, _ -> updateSwipeRefreshEnabled() }
@@ -664,12 +703,15 @@ class MainActivity : AppCompatActivity() {
         fab.setOnClickListener { openSettings() }
     }
 
-    /** 모듈 화면(포털 메인이 아닌 신뢰 도메인 화면)이나 오류 화면에서만 설정 버튼을 보여 줍니다. */
+    /** 오류 화면에서만 우하단 설정 버튼을 보여 줍니다. (포털 메인·모듈 화면은 헤더 `.kc-actions` 내 설정 버튼 사용) */
     private fun updateSettingsFab() {
         val errorShown = binding.errorContainer.visibility == View.VISIBLE
         val loadingShown = binding.loadingOverlay.visibility == View.VISIBLE
-        val onModulePage = PortalHosts.isTrusted(currentUrl) && !isPortalMain(currentUrl)
-        val show = !loadingShown && !isKeyboardVisible && (errorShown || onModulePage)
+        val show = SystemBarTheme.shouldShowSettingsFab(
+            loadingShown = loadingShown,
+            keyboardVisible = isKeyboardVisible,
+            errorShown = errorShown
+        )
         binding.fabSettings.visibility = if (show) View.VISIBLE else View.GONE
     }
 
@@ -874,7 +916,12 @@ class MainActivity : AppCompatActivity() {
             super.onPageStarted(view, url, favicon)
             isCurrentPageTrusted = PortalHosts.isTrusted(url)
             currentUrl = url
-            updateSettingsFab()
+            if (!isCurrentPageTrusted && webDarkThemeOverride != null) {
+                webDarkThemeOverride = null
+                updateSystemBarAppearance()
+            } else {
+                updateSettingsFab()
+            }
             // 새 페이지에서는 다이얼로그가 닫힌 상태로 시작 (JS 가 다시 알려줌)
             isWebModalOpen = false
             updateSwipeRefreshEnabled()
