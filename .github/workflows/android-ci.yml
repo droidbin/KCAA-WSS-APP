@@ -166,10 +166,13 @@ jobs:
           set -euo pipefail
           bundle=app/build/outputs/bundle/release/app-release.aab
           node scripts/play/verify-release.mjs "$bundle" --cert "$RUNNER_TEMP/ci-certificate.pem"
-          if node scripts/play/verify-release.mjs "$bundle" --cert upload_certificate.pem; then
+          # Captured in a file, so that the expected failure does not show up as an error annotation.
+          if node scripts/play/verify-release.mjs "$bundle" --cert upload_certificate.pem > other-key.log 2>&1; then
             echo "::error::A bundle signed with another key passed the upload certificate check."
             exit 1
           fi
+          grep -F -q "not signed with the upload certificate" other-key.log
+          echo "A bundle signed with another key is rejected, as expected."
 
       - name: Remove temporary signing files
         if: always()
