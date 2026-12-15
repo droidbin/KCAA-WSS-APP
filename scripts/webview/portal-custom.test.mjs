@@ -134,7 +134,7 @@ class FakeElement {
   }
 }
 
-function createHarness({ origin, initialTheme = '', prefersDark = false, withPwaOpen = false, withThemeToggle = true, exposeAliasBridge = true } = {}) {
+function createHarness({ origin, initialTheme = '', prefersDark = false, withPwaOpen = false, withThemeToggle = true, exposeAliasBridge = true, session } = {}) {
   const html = new FakeElement('html');
   if (initialTheme) html.dataset.theme = initialTheme;
   const header = new FakeElement('header', { className: 'kc-header' });
@@ -154,13 +154,14 @@ function createHarness({ origin, initialTheme = '', prefersDark = false, withPwa
   const observers = [];
   let mediaDark = prefersDark;
 
-  const calls = { openAppSettings: 0, themes: [], aliasThemes: [] };
+  const calls = { openAppSettings: 0, themes: [], aliasThemes: [], sessions: [], fetched: [] };
   const portalBridge = {
     openAppSettings: () => { calls.openAppSettings += 1; },
     onThemeChange: t => { calls.themes.push(t); },
     setModalOpen: () => {},
     setPortalAdmin: () => {},
     setPushRole: () => {},
+    setPortalSession: v => { calls.sessions.push(v); },
     setPortalLinks: () => {},
   };
   const aliasBridge = {
@@ -218,6 +219,13 @@ function createHarness({ origin, initialTheme = '', prefersDark = false, withPwa
       (winListeners[type] ||= []).push(fn);
     },
     AndroidPortalBridge: portalBridge,
+    fetch: async url => {
+      calls.fetched.push(url);
+      if (url === '/api/kcaa/session' && session !== undefined) {
+        return { ok: true, json: async () => session };
+      }
+      return { ok: false, json: async () => ({}) };
+    },
   };
   if (exposeAliasBridge) sandbox.AndroidBridge = aliasBridge;
   sandbox.window = sandbox;
@@ -352,4 +360,38 @@ test('Android theme and WebView configuration enforce DayNight with forced darke
   assert.match(themesXml, /android:forceDarkAllowed[^>]*>false</);
   assert.match(mainKt, /setAlgorithmicDarkeningAllowed\(this,\s*false\)/);
   assert.match(mainKt, /setForceDark\(this,\s*WebSettingsCompat\.FORCE_DARK_OFF\)/);
+});
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('portal session is reported to native only for authenticated sessions', async () => {
+  const cases = [
+    [{ loggedIn: true, kind: 'member', name: 'a', role: 'staff' }, true],
+    [{ loggedIn: true, kind: 'admin', name: 'a', role: 'unified', admin: true }, true],
+    [{ loggedIn: true, kind: 'email', name: 'a', role: '이메일 인증' }, true],
+    [{ loggedIn: true, kind: 'email', name: 'a', role: '인증 대기' }, false],
+    [{ loggedIn: true, kind: 'office', name: '사내 접속', role: '사내 접속', login: true }, false],
+    [{ loggedIn: false }, false],
+  ];
+  for (const [session, expected] of cases) {
+    const h = createHarness({ origin: 'https://gwangju-work-portal.pages.dev', session });
+    await flush();
+    assert.ok(h.calls.fetched.includes('/api/kcaa/session'));
+    assert.deepEqual(h.calls.sessions, [expected], JSON.stringify(session));
+  }
+});
+
+test('portal session is not reported when the session check fails or is malformed', async () => {
+  for (const session of [undefined, { unexpected: true }]) {
+    const h = createHarness({ origin: 'https://gwangju-work-portal.pages.dev', session });
+    await flush();
+    assert.deepEqual(h.calls.sessions, []);
+  }
+});
+
+test('MainActivity starts PortalPush.sync only through the authenticated-session guard', () => {
+  const main = readFileSync(join(root, 'app/src/main/java/kr/or/kcaa/gwangju/portal/MainActivity.kt'), 'utf8');
+  const calls = main.split('\n').filter(line => /PortalPush\.sync\(/.test(line) && !line.trim().startsWith('*'));
+  assert.equal(calls.length, 1, 'only the guard may call PortalPush.sync');
+  assert.match(main, /if \(portalAuthenticated\) PortalPush\.sync\(this\)/);
 });

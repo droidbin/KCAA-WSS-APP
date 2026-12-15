@@ -32,6 +32,7 @@
 
   let lastAdmin;        // 마지막으로 확인한 관리자 로그인 여부 (세션 API 기준)
   let lastRole;         // 마지막으로 네이티브에 알린 푸시 역할
+  let lastAuthenticated; // 마지막으로 네이티브에 알린 포털 인증 세션 여부
   let lastLinksJson = '';
 
   // 1. 브랜드 로고 적용 (포털 홈, 법정의무교육, 수강생 증명서 등)
@@ -192,19 +193,54 @@
     }
   }
 
+  // 포털 인증 세션(통합 회원·관리자·이메일 인증 기기) 여부를 /api/kcaa/session 으로 확인해 네이티브에 알립니다.
+  //  - 쿠키는 모두 HttpOnly 라 document.cookie 로는 볼 수 없습니다.
+  //  - 사내 IP 접속(kind 'office')과 '인증 대기' 기기는 인증 세션이 아닙니다.
+  //  - 네이티브는 이 값이 true 일 때만 푸시 기기 등록(동기화)을 시작합니다. 확인하지 못하면 아무것도 바꾸지 않습니다.
+  function isAuthenticatedSession(session) {
+    if (session?.loggedIn !== true) return false;
+    if (session.kind === 'member' || session.kind === 'admin') return true;
+    return session.kind === 'email' && session.role === '이메일 인증';
+  }
+  let authChecking = false;
+  async function refreshPortalSession() {
+    if (authChecking) return;
+    authChecking = true;
+    try {
+      const response = await fetch('/api/kcaa/session', { cache: 'no-store', credentials: 'same-origin' });
+      if (!response.ok) return;
+      const session = await response.json();
+      if (typeof session?.loggedIn !== 'boolean') return;
+      const authenticated = isAuthenticatedSession(session);
+      if (authenticated !== lastAuthenticated) {
+        lastAuthenticated = authenticated;
+        bridge?.setPortalSession?.(authenticated);
+      }
+    } catch {
+      // 네트워크 오류 등: 이전 상태 유지
+    } finally {
+      authChecking = false;
+    }
+  }
+
   // 첫 실행, 포털 관리자 메뉴 노출이 바뀔 때(로그인·로그아웃), 화면이 다시 보일 때, 주기적으로 세션을 다시 확인합니다.
   let lastMenuHidden;
   function syncAdminState() {
     const adminMenu = document.getElementById('admin-menu');
     const menuHidden = adminMenu ? adminMenu.hidden : undefined;
-    if (lastAdmin === undefined || menuHidden !== lastMenuHidden) {
+    if (lastAdmin === undefined || lastAuthenticated === undefined || menuHidden !== lastMenuHidden) {
       lastMenuHidden = menuHidden;
       refreshAdminSession();
+      refreshPortalSession();
     }
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAdminSession(); });
-  window.addEventListener('focus', refreshAdminSession);
-  setInterval(() => { if (!document.hidden) refreshAdminSession(); }, 20000);
+  function refreshSessions() {
+    refreshAdminSession();
+    refreshPortalSession();
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshSessions(); });
+  window.addEventListener('focus', refreshSessions);
+  setInterval(() => { if (!document.hidden) refreshSessions(); }, 20000);
 
   // 5. 바로가기 주소를 네이티브에 알림 (바뀐 경우에만)
   function syncLinks() {

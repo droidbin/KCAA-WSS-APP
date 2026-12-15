@@ -33,6 +33,7 @@ class PortalJsBridge(
     private val onPushTypeResult: (type: String, enabled: Boolean, saved: Boolean) -> Unit,
     private val onOpenSettings: () -> Unit,
     private val onPortalAdminChanged: (Boolean) -> Unit,
+    private val onPortalSessionChanged: (Boolean) -> Unit,
     private val onPortalLinksChanged: (String) -> Unit,
     private val onBlobFileReady: (Uri?) -> Unit,
     private val onThemeChanged: (Boolean) -> Unit
@@ -94,6 +95,10 @@ class PortalJsBridge(
     /** 포털 화면의 관리자 메뉴 노출 여부(관리자 로그인 상태)를 알려, 설정 화면의 관리자 메뉴 표시에 씁니다. */
     @JavascriptInterface
     fun setPortalAdmin(admin: Boolean) = runTrusted { onPortalAdminChanged(admin) }
+
+    /** 포털 인증 세션(/api/kcaa/session 기준) 여부. true 일 때만 앱이 푸시 기기 등록을 시작합니다. */
+    @JavascriptInterface
+    fun setPortalSession(authenticated: Boolean) = runTrusted { onPortalSessionChanged(authenticated) }
 
     /** 포털 화면에서 읽은 바로가기 주소(JSON 객체: 키 → 주소). 포털 주소가 바뀌어도 설정 화면이 따라가게 합니다. */
     @JavascriptInterface

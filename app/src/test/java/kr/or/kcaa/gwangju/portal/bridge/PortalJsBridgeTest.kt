@@ -32,6 +32,7 @@ class PortalJsBridgeTest {
         onPushTypeResult = { type, _, _ -> calls += "push:$type" },
         onOpenSettings = { calls += "settings" },
         onPortalAdminChanged = { calls += "admin:$it" },
+        onPortalSessionChanged = { calls += "session:$it" },
         onPortalLinksChanged = { calls += "links:${it.length}" },
         onBlobFileReady = { calls += "blob" },
         onThemeChanged = { calls += "theme:$it" }
@@ -41,6 +42,7 @@ class PortalJsBridgeTest {
         bridge.reloadPortal()
         bridge.openAppSettings()
         bridge.setPortalAdmin(true)
+        bridge.setPortalSession(true)
         bridge.setPortalLinks("x".repeat(5000))
         bridge.setModalOpen(true)
         bridge.onThemeChange("dark")
@@ -69,7 +71,7 @@ class PortalJsBridgeTest {
 
         assertEquals(
             listOf(
-                "reload", "settings", "admin:true", "links:4000", "modal:true", "theme:true",
+                "reload", "settings", "admin:true", "session:true", "links:4000", "modal:true", "theme:true",
                 "test", "permission", "notificationSettings", "blob"
             ),
             calls
