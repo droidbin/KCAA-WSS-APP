@@ -88,6 +88,9 @@ class MainActivity : AppCompatActivity() {
     @Volatile
     private var portalAdmin: Boolean = false
 
+    /** 포털 인증 세션 확인 여부. 이 값이 true 일 때만 푸시 기기 등록(동기화)을 시작합니다. */
+    private var portalAuthenticated: Boolean = false
+
     /** 포털 화면에서 읽은 바로가기 주소(JSON). 모듈 화면에서 설정을 열 때도 쓰도록 저장해 둡니다. */
     @Volatile
     private var portalLinksJson: String = ""
@@ -172,7 +175,15 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) {
         dispatchNotificationState()
-        PortalPush.sync(this)
+        syncPushIfAuthenticated()
+    }
+
+    /**
+     * 인증된 포털 세션이 확인된 뒤에만 푸시 동기화를 시작합니다. (PortalPush.sync 는 토큰 조회·서버 등록을
+     * 백그라운드에서 처리하므로 포털 첫 화면 로딩을 막지 않습니다.)
+     */
+    private fun syncPushIfAuthenticated() {
+        if (portalAuthenticated) PortalPush.sync(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -194,7 +205,6 @@ class MainActivity : AppCompatActivity() {
             .getString(KEY_PORTAL_LINKS, "").orEmpty()
         setupWebView()
         PortalPush.applyDeviceCookie(this)
-        PortalPush.sync(this)
         setupSwipeRefresh()
         setupErrorView()
         setupBackNavigation()
@@ -339,6 +349,10 @@ class MainActivity : AppCompatActivity() {
                 onPushTypeResult = { type, enabled, saved -> dispatchPushTypeResult(type, enabled, saved) },
                 onOpenSettings = { openSettings() },
                 onPortalAdminChanged = { admin -> portalAdmin = admin },
+                onPortalSessionChanged = { authenticated ->
+                    portalAuthenticated = authenticated
+                    syncPushIfAuthenticated()
+                },
                 onPortalLinksChanged = { json ->
                     portalLinksJson = json
                     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -606,6 +620,7 @@ class MainActivity : AppCompatActivity() {
             SettingsContract.ACTION_CLEAR_SESSION -> clearSessionAndCache()
             SettingsContract.ACTION_LOGOUT -> {
                 portalAdmin = false
+                portalAuthenticated = false
                 clearSessionAndCache()
             }
             SettingsContract.ACTION_OPEN_URL -> {
@@ -620,6 +635,7 @@ class MainActivity : AppCompatActivity() {
 
     /** 캐시와 로그인 세션을 지우고 포털을 다시 시작합니다. 기기 식별 쿠키는 로그인 정보가 아니므로 다시 심습니다. */
     private fun clearSessionAndCache() {
+        portalAuthenticated = false
         CookieManager.getInstance().removeAllCookies {
             CookieManager.getInstance().flush()
             PortalPush.applyDeviceCookie(this)
@@ -1104,7 +1120,7 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().flush()
         // 시스템 설정에서 알림을 바꾸고 돌아온 경우 설정 모달 상태 갱신
         dispatchNotificationState()
-        PortalPush.sync(this)
+        syncPushIfAuthenticated()
     }
 
     override fun onPause() {
