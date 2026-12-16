@@ -37,7 +37,7 @@ object PortalHosts {
         return isTrusted(uri) && uri.host?.lowercase(Locale.ROOT) in NOTIFICATION_HOSTS
     }
 
-    private const val SMB_ADMIN_HOST = "kcaa-smb-admin.blofinder.com"
+    private const val SMB_ADMIN_HOST = "smb.kcookart8.dpdns.org"
     private const val SMB_ADMIN_PATH = "/admin-web/"
 
     /**
