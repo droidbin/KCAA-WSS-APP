@@ -95,11 +95,11 @@ object SettingsCatalog {
                 description = "앱 버전, 개인정보처리방침",
                 onClick = { host.navigate(INFO) }
             ),
-            // 직원·관리자 모두에게 보이는 로그아웃 (이 기기의 포털 로그인 세션을 지움)
+            // 직원·관리자 모두에게 보이는 로그아웃 (웹 포털 로그아웃과 같이 서버에서 이 기기의 로그인·기기 승인·관리자 로그인을 회수)
             SettingsItem.ActionButton(
                 id = "root_logout", label = "로그아웃", iconRes = R.drawable.ic_lucide_log_out, danger = true,
                 onClick = {
-                    host.confirm("이 기기의 포털 로그인(관리자 로그인 포함)을 해제하고 포털을 다시 시작할까요?") {
+                    host.confirm("이 기기의 로그인·기기 승인·관리자 로그인을 서버에서 모두 해제하고 포털을 다시 시작할까요?\n\n외부망에서 다시 사용하려면 인증과 기기 승인이 필요합니다.") {
                         host.requestMainAction(SettingsContract.ACTION_LOGOUT)
                     }
                 }
@@ -307,7 +307,7 @@ object SettingsCatalog {
                 id = "app_clear", title = "캐시·세션 정리", description = "오류 해결 및 재접속", kind = Kind.ACTION,
                 danger = true,
                 onClick = {
-                    host.confirm("임시 캐시와 로그인 세션을 정리하고 포털을 다시 시작할까요?") {
+                    host.confirm("이 앱의 임시 캐시와 로그인 화면 정보만 정리하고 포털을 다시 시작할까요?\n\n서버의 기기 승인은 그대로이며, 승인까지 해제하려면 [로그아웃]을 사용하세요.") {
                         host.requestMainAction(SettingsContract.ACTION_CLEAR_SESSION)
                     }
                 }

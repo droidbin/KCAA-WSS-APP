@@ -54,6 +54,7 @@ import kr.or.kcaa.gwangju.portal.bridge.PortalJsBridge
 import kr.or.kcaa.gwangju.portal.databinding.ActivityMainBinding
 import kr.or.kcaa.gwangju.portal.push.PortalNotifications
 import kr.or.kcaa.gwangju.portal.push.PortalPush
+import kr.or.kcaa.gwangju.portal.session.PortalLogout
 import kr.or.kcaa.gwangju.portal.settings.SettingsActivity
 import kr.or.kcaa.gwangju.portal.settings.SettingsContract
 import kr.or.kcaa.gwangju.portal.util.BlobFileOpener
@@ -618,11 +619,7 @@ class MainActivity : AppCompatActivity() {
         when (action) {
             SettingsContract.ACTION_RELOAD -> loadPortalUrl(BuildConfig.PORTAL_BASE_URL)
             SettingsContract.ACTION_CLEAR_SESSION -> clearSessionAndCache()
-            SettingsContract.ACTION_LOGOUT -> {
-                portalAdmin = false
-                portalAuthenticated = false
-                clearSessionAndCache()
-            }
+            SettingsContract.ACTION_LOGOUT -> logoutEverywhere()
             SettingsContract.ACTION_OPEN_URL -> {
                 val uri = runCatching { Uri.parse(data.getStringExtra(SettingsContract.EXTRA_URL)) }.getOrNull()
                 if (uri != null && uri.scheme.equals("https", ignoreCase = true)) {
@@ -631,7 +628,48 @@ class MainActivity : AppCompatActivity() {
             }
             else -> SettingsContract.ADMIN_BUTTON_IDS[action]?.let { clickPortalButton(it) }
         }
+        if (action == SettingsContract.ACTION_ADMIN_LOGIN) resyncSessionAfterAdminToggle()
     }
+
+    /**
+     * 관리자 로그아웃(포털 admin-control)은 서버가 기기 승인까지 해제하므로(`POST /api/admin/logout` → logoutEverywhere),
+     * 20초 주기 점검을 기다리지 않고 portal_custom.js 의 세션 재확인(focus 이벤트)을 곧바로 두 번 요청해
+     * portalAdmin·portalAuthenticated 를 서버 상태에 맞춥니다. (버튼을 눌러 포털이 응답할 시간을 둡니다.)
+     */
+    private fun resyncSessionAfterAdminToggle() {
+        val js = "window.dispatchEvent(new Event('focus'));"
+        listOf(2_000L, 6_000L).forEach { delay ->
+            binding.webView.postDelayed({
+                if (!isDestroyed && !isFinishing) binding.webView.evaluateJavascript(js, null)
+            }, delay)
+        }
+    }
+
+    /**
+     * 설정 [로그아웃]: 웹 포털 로그아웃과 같게 서버(`POST /api/kcaa/logout`)에서 이 기기의 로그인·기기 승인·관리자 권한을 먼저 회수합니다.
+     * 서버가 회수를 확인한 뒤에만 로컬 세션·캐시를 지웁니다. 실패·시간 초과이면 로컬은 그대로 두고 다시 시도하도록 안내합니다
+     * (서버에 승인이 남은 채 로컬만 로그아웃된 것처럼 보이는 상태를 막기 위함).
+     */
+    private fun logoutEverywhere() {
+        if (logoutInProgress) return
+        logoutInProgress = true
+        Toast.makeText(this, R.string.msg_logout_progress, Toast.LENGTH_SHORT).show()
+        PortalLogout.logout(this) { result ->
+            runOnUiThread {
+                logoutInProgress = false
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (result == PortalLogout.Result.SUCCESS) {
+                    portalAdmin = false
+                    clearSessionAndCache()
+                    Toast.makeText(this, R.string.msg_logout_done, Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this, R.string.msg_logout_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private var logoutInProgress = false
 
     /** 캐시와 로그인 세션을 지우고 포털을 다시 시작합니다. 기기 식별 쿠키는 로그인 정보가 아니므로 다시 심습니다. */
     private fun clearSessionAndCache() {
