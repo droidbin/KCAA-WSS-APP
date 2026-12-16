@@ -37,22 +37,28 @@ class PortalHostsTest {
 
     @Test
     fun isSmbAdminTarget_acceptsOnlyTheAdminWebPath() {
-        val base = "https://kcaa-smb-admin.blofinder.com"
+        val base = "https://smb.kcookart8.dpdns.org"
         assertTrue(PortalHosts.isSmbAdminTarget("$base/admin-web/"))
         assertTrue(PortalHosts.isSmbAdminTarget("$base:443/admin-web/#requests"))
 
         listOf(
-            "http://kcaa-smb-admin.blofinder.com/admin-web/",
+            "http://smb.kcookart8.dpdns.org/admin-web/",
             "$base:8443/admin-web/",
             "$base/admin-web/?next=1",
             "$base/admin-web/../secret",
             "$base/admin-web/%2e%2e/secret",
             "$base/other/",
-            "https://user@kcaa-smb-admin.blofinder.com/admin-web/",
-            "https://kcaa-smb-admin.blofinder.com.evil.example/admin-web/"
+            "https://user@smb.kcookart8.dpdns.org/admin-web/",
+            "https://smb.kcookart8.dpdns.org.evil.example/admin-web/"
         ).forEach { assertFalse(it, PortalHosts.isSmbAdminTarget(it)) }
         // 외부 브라우저 전용: WebView 신뢰 목록에는 없어야 합니다.
         assertFalse(PortalHosts.isTrusted("$base/admin-web/"))
+    }
+
+    /** 이전한 구 호스트는 더 이상 열지 않습니다. */
+    @Test
+    fun isSmbAdminTarget_rejectsTheRetiredHost() {
+        assertFalse(PortalHosts.isSmbAdminTarget("https://kcaa-smb-admin.blofinder.com/admin-web/"))
     }
 
     @Test
