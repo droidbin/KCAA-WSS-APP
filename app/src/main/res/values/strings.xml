@@ -6,6 +6,9 @@
     <string name="error_network_desc">인터넷 연결 상태를 확인하신 후 다시 시도해 주세요.</string>
     <string name="action_retry">다시 연결하기 →</string>
     <string name="action_go_home">포털 홈으로</string>
+    <string name="msg_logout_progress">서버에서 로그인과 기기 승인을 해제하는 중입니다…</string>
+    <string name="msg_logout_done">로그아웃했습니다. 다시 사용하려면 외부망에서는 인증과 기기 승인이 필요합니다.</string>
+    <string name="msg_logout_failed">서버에서 로그아웃을 확인하지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요. (로그인 상태는 그대로 유지됩니다)</string>
     <string name="msg_back_press_exit">\'뒤로\' 버튼을 한 번 더 누르시면 종료됩니다.</string>
     <string name="msg_download_started">파일 다운로드를 시작합니다.</string>
     <string name="msg_download_failed">다운로드를 시작할 수 없습니다.</string>
