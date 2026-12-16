@@ -628,6 +628,21 @@ class MainActivity : AppCompatActivity() {
             }
             else -> SettingsContract.ADMIN_BUTTON_IDS[action]?.let { clickPortalButton(it) }
         }
+        if (action == SettingsContract.ACTION_ADMIN_LOGIN) resyncSessionAfterAdminToggle()
+    }
+
+    /**
+     * 관리자 로그아웃(포털 admin-control)은 서버가 기기 승인까지 해제하므로(`POST /api/admin/logout` → logoutEverywhere),
+     * 20초 주기 점검을 기다리지 않고 portal_custom.js 의 세션 재확인(focus 이벤트)을 곧바로 두 번 요청해
+     * portalAdmin·portalAuthenticated 를 서버 상태에 맞춥니다. (버튼을 눌러 포털이 응답할 시간을 둡니다.)
+     */
+    private fun resyncSessionAfterAdminToggle() {
+        val js = "window.dispatchEvent(new Event('focus'));"
+        listOf(2_000L, 6_000L).forEach { delay ->
+            binding.webView.postDelayed({
+                if (!isDestroyed && !isFinishing) binding.webView.evaluateJavascript(js, null)
+            }, delay)
+        }
     }
 
     /**
