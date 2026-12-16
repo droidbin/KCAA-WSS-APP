@@ -106,6 +106,13 @@ android {
             isIncludeAndroidResources = true
         }
     }
+    // 앱 문자열은 한국어(기본 values/)뿐입니다. 라이브러리(Material, Firebase, Play 서비스 등)가 가져오는
+    // en 을 포함한 다른 언어 리소스는 AAB 에서 제외합니다. Google Play 는 AAB 의 언어 구성을 검증하며
+    // bundles.upload 가 "languages are not supported for translation: en" (HTTP 400) 으로 거부했습니다.
+    // (AGP 8.7 에는 androidResources.localeFilters 가 없어 resourceConfigurations 를 씁니다.)
+    defaultConfig {
+        resourceConfigurations += listOf("ko")
+    }
     buildFeatures {
         viewBinding = true
         buildConfig = true
