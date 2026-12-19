@@ -12,12 +12,17 @@ class LogoEmblemResourceTest {
 
     private fun res(path: String) = File("src/main/res/$path")
 
-    @Test
-    fun nightLogo_exists_andDiffersFromLightLogo() {
-        val light = res("drawable/logo_emblem.png")
-        val night = res("drawable-night/logo_emblem.png")
-        assertTrue("drawable/logo_emblem.png 필요", light.exists())
-        assertTrue("drawable-night/logo_emblem.png 필요", night.exists())
+    private fun assertNightVariant(name: String) {
+        val light = res("drawable/$name")
+        val night = res("drawable-night/$name")
+        assertTrue("drawable/$name 필요", light.exists())
+        assertTrue("drawable-night/$name 필요", night.exists())
         assertTrue(!light.readBytes().contentEquals(night.readBytes()))
     }
+
+    @Test
+    fun nightLogo_exists_andDiffersFromLightLogo() = assertNightVariant("logo_emblem.png")
+
+    @Test
+    fun nightSplashLogo_exists_andDiffersFromLightSplashLogo() = assertNightVariant("ic_splash_logo.png")
 }
