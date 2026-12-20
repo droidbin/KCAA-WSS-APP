@@ -420,10 +420,15 @@ class MainActivity : AppCompatActivity() {
         binding.swipeRefreshLayout.isEnabled = !isWebModalOpen && binding.webView.scrollY == 0
     }
 
-    /** 다크모드에서 흰 원형 배경이 보이지 않도록 포털 surface/accent 토큰(`values-night`)을 적용합니다. */
+    /** 웹 수동 테마(없으면 OS 테마) 기준으로 포털 surface/accent 색을 명시 적용해 다크에서 흰 원형 배경이 보이지 않게 합니다. */
     private fun applySwipeRefreshColors() {
-        binding.swipeRefreshLayout.setProgressBackgroundColorSchemeResource(R.color.portal_surface)
-        binding.swipeRefreshLayout.setColorSchemeResources(R.color.portal_accent)
+        val dark = webDarkThemeOverride ?: isSystemDarkMode()
+        binding.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(
+            if (dark) SystemBarTheme.DARK_STATUS_BAR_COLOR else SystemBarTheme.LIGHT_STATUS_BAR_COLOR
+        )
+        binding.swipeRefreshLayout.setColorSchemeColors(
+            if (dark) 0xFF60A5FA.toInt() else 0xFF2563EB.toInt()
+        )
     }
 
     private fun setupSwipeRefresh() {
