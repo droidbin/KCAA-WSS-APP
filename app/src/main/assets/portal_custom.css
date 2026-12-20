@@ -152,3 +152,26 @@ dialog[open] {
 html:has(dialog[open]) {
     overflow: hidden !important;
 }
+
+/* ───────── 4. 포털 상단 타이틀 "요리광주 업무지원포털" 노출 보장 (item 553) ─────────
+ * 앱(html.kc-android-app)에서는 #pwa-open(앱 설치)이 불필요하므로 숨겨 52px 한 줄 헤더에 타이틀 공간을 확보합니다.
+ * (설정 진입점은 portal_custom.js 가 #kc-app-settings-btn 으로 주입)
+ * .kc-brand / .kc-brand span 은 절대 숨기거나 자르지 않습니다.
+ */
+html.kc-android-app #pwa-open {
+    display: none !important;
+}
+
+html.kc-android-app .kc-brand span {
+    display: block !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+html.kc-android-app #kc-app-settings-btn {
+    min-inline-size: 32px;
+    block-size: 32px;
+    padding-inline: 8px;
+    white-space: nowrap;
+}
