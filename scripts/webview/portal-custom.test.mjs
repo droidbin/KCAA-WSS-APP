@@ -134,7 +134,7 @@ class FakeElement {
   }
 }
 
-function createHarness({ origin, initialTheme = '', prefersDark = false, withPwaOpen = false, withThemeToggle = true, exposeAliasBridge = true, exposePortalBridge = true, session, fetchImpl } = {}) {
+function createHarness({ origin, initialTheme = '', prefersDark = false, withPwaOpen = false, hidePwaOpen = false, withThemeToggle = true, exposeAliasBridge = true, exposePortalBridge = true, session, fetchImpl } = {}) {
   const html = new FakeElement('html');
   if (initialTheme) html.dataset.theme = initialTheme;
   const header = new FakeElement('header', { className: 'kc-header' });
@@ -230,6 +230,7 @@ function createHarness({ origin, initialTheme = '', prefersDark = false, withPwa
   if (exposePortalBridge) sandbox.AndroidPortalBridge = portalBridge;
   if (exposeAliasBridge) sandbox.AndroidBridge = aliasBridge;
   sandbox.window = sandbox;
+  if (hidePwaOpen) sandbox.getComputedStyle = el => ({ display: el.id === 'pwa-open' ? 'none' : 'block' });
 
   vm.runInNewContext(portalCustomJs, sandbox);
 
@@ -451,4 +452,50 @@ test('script falls back to AndroidBridge alias when AndroidPortalBridge is absen
 test('native side injects portal_custom.js only on trusted hosts (script itself has no origin guard)', () => {
   const main = readFileSync(join(root, 'app/src/main/java/kr/or/kcaa/gwangju/portal/MainActivity.kt'), 'utf8');
   assert.match(main, /private fun injectPortalEnhancements[\s\S]{0,200}if \(!PortalHosts\.isTrusted\(url\)\) return/);
+});
+
+// ───────── item 553: "요리광주 업무지원포털" 타이틀 노출 / html.kc-android-app ─────────
+const portalCustomCss = readFileSync(join(root, 'app/src/main/assets/portal_custom.css'), 'utf8');
+const mainActivitySrc = readFileSync(join(root, 'app/src/main/java/kr/or/kcaa/gwangju/portal/MainActivity.kt'), 'utf8');
+
+test('portal_custom.js marks <html> with kc-android-app on internal origins', () => {
+  const h = createHarness({ origin: 'https://gwangju-work-portal.pages.dev' });
+  assert.ok(h.html.classList.contains('kc-android-app'));
+});
+
+test('portal_custom.js does not mark <html> on non-internal origins', () => {
+  const h = createHarness({ origin: 'https://example.com' });
+  assert.equal(h.html.classList.contains('kc-android-app'), false);
+});
+
+test('MainActivity adds kc-android-app at onPageStarted for trusted pages and sends the KCAAWssAndroid UA token', () => {
+  assert.match(mainActivitySrc, /override fun onPageStarted[\s\S]{0,800}ANDROID_APP_CLASS_SCRIPT/);
+  assert.match(mainActivitySrc, /ANDROID_APP_CLASS_SCRIPT\s*=\s*[\s\S]{0,120}classList\.add\('kc-android-app'\)/);
+  assert.match(mainActivitySrc, /KCAAWssAndroid\/\$\{BuildConfig\.VERSION_NAME\}/);
+});
+
+test('portal_custom.css hides #pwa-open only inside html.kc-android-app and never hides the brand title', () => {
+  assert.match(portalCustomCss, /html\.kc-android-app #pwa-open\s*\{\s*display:\s*none !important;/);
+  assert.match(portalCustomCss, /html\.kc-android-app \.kc-brand span\s*\{[^}]*display:\s*block !important;/);
+  // .kc-brand 를 숨기거나 잘라내는 규칙이 없어야 한다 (display:none / visibility:hidden / clip / 고정 폭 max-width)
+  const rules = [...portalCustomCss.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)];
+  for (const [, selector, body] of rules) {
+    if (!/kc-brand|kc-header-inner|\.kc-title/.test(selector)) continue;
+    assert.doesNotMatch(body, /display:\s*none/, `${selector.trim()} must not hide the title`);
+    assert.doesNotMatch(body, /visibility:\s*hidden|clip(-path)?:/, `${selector.trim()} must not clip the title`);
+    assert.doesNotMatch(body, /max-(inline-size|width):\s*\d+px/, `${selector.trim()} must not cap title width`);
+  }
+});
+
+test('portal_custom.css keeps the legacy 1-line header from clipping at 360/390px (no fixed header height clip)', () => {
+  assert.doesNotMatch(portalCustomCss, /@media[^{]*max-width:\s*(3[0-9]{2})px[^{]*\{[^}]*\.kc-brand[^}]*display:\s*none/);
+});
+
+test('when #pwa-open is hidden by the portal, the app injects its own settings button', () => {
+  const h = createHarness({
+    origin: 'https://gwangju-work-portal.pages.dev',
+    withPwaOpen: true,
+    hidePwaOpen: true,
+  });
+  assert.ok(h.actions.querySelector('#kc-app-settings-btn'));
 });
