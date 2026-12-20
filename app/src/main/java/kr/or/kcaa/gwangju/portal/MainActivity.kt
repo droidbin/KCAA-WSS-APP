@@ -828,9 +828,10 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-            } else {
-                startActivity(Intent(Intent.ACTION_VIEW, uri))
+            } else if (scheme in ALLOWED_EXTERNAL_SCHEMES) {
+                startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
             }
+            // 허용 목록 밖의 스킴은 실행하지 않고 조용히 차단
             true
         } catch (e: Exception) {
             true
@@ -1031,6 +1032,20 @@ class MainActivity : AppCompatActivity() {
                 showErrorView()
             }
         }
+
+        override fun onReceivedHttpError(
+            view: WebView,
+            request: WebResourceRequest,
+            errorResponse: WebResourceResponse
+        ) {
+            super.onReceivedHttpError(view, request, errorResponse)
+            // 메인 프레임 서버 오류(5xx)는 서버 본문 대신 앱 오류 화면으로 안내
+            if (request.isForMainFrame && errorResponse.statusCode >= 500) {
+                hasMainFrameError = true
+                failedMainFrameUrl = request.url.toString()
+                showErrorView()
+            }
+        }
     }
 
     private inner class PortalWebChromeClient : WebChromeClient() {
@@ -1045,7 +1060,11 @@ class MainActivity : AppCompatActivity() {
                     pendingWebCameraRequest = request
                     webCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                 } else {
-                    request.grant(request.resources)
+                    // 앱이 필요로 하는 카메라(VIDEO_CAPTURE)만 부분 허용 (마이크 등은 자동 허용하지 않음)
+                    val allowed = request.resources
+                        .filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+                        .toTypedArray()
+                    if (allowed.isEmpty()) request.deny() else request.grant(allowed)
                 }
             }
         }
@@ -1186,6 +1205,8 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_PORTAL_LINKS = "portal_links_json"
         private const val KEY_FAB_OFFSET = "settings_fab_offset"
         private const val POPUP_IDLE_TIMEOUT_MS = 60_000L
+        /** 외부 앱으로 넘기는 것을 허용하는 스킴 (그 외 임의 스킴은 차단) */
+        private val ALLOWED_EXTERNAL_SCHEMES = setOf("tel", "mailto", "sms", "smsto", "market")
 
         /** 런처 아이콘 길게 누르기 바로가기 "설정" (res/xml/shortcuts.xml) */
         const val ACTION_OPEN_SETTINGS = "kr.or.kcaa.gwangju.portal.action.OPEN_SETTINGS"

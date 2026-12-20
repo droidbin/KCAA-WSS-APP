@@ -21,6 +21,11 @@ object PortalDownloadHelper {
         contentDisposition: String?,
         mimeType: String?
     ) {
+        // 신뢰 포털 호스트가 아닌 URL 은 다운로드하지 않는다 (세션 쿠키 첨부 대상 제한)
+        if (!PortalHosts.isTrusted(url)) {
+            Toast.makeText(context, R.string.msg_download_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
         try {
             val request = DownloadManager.Request(Uri.parse(url)).apply {
                 val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
