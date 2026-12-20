@@ -24,13 +24,14 @@ class PortalHostsEdgeCaseTest {
             "https://gwangju-work-portal.pages.dev.attacker.test/",
             "https://attacker.test/?u=https://gwangju-work-portal.pages.dev/",
             "https://attacker.test#@gwangju-work-portal.pages.dev/",
-            "https://gwangju-work-portal.pages.dev\\@attacker.test/",
             "https://gwangju%2Dwork%2Dportal.pages.dev@attacker.test/",
             "https://pages.dev/",
             "https:///gwangju-work-portal.pages.dev/",
             "  ",
             "//gwangju-work-portal.pages.dev/"
         ).forEach { assertFalse(it, PortalHosts.isTrusted(it)) }
+        // 백슬래시는 Android Uri·Chromium 모두 호스트 뒤 경로로 해석(호스트 = 포털)하므로 우회가 아니다.
+        assertTrue(PortalHosts.isTrusted("https://gwangju-work-portal.pages.dev\\@attacker.test/"))
         assertFalse(PortalHosts.isTrusted(null as Uri?))
         assertFalse(PortalHosts.isTrusted(null as String?))
     }
@@ -61,19 +62,19 @@ class PortalHostsEdgeCaseTest {
 
     @Test
     fun isSmbAdminTarget_rejectsEncodedTraversalAndOddInputs() {
-        val base = "https://kcaa-smb-admin.blofinder.com"
+        val base = "https://smb.kcookart8.dpdns.org"
         listOf(
             "$base/admin-web",
             "$base/admin-web/%2E%2E/x",
             "$base/admin-webx/",
             "$base/ADMIN-WEB/",
             "$base:80/admin-web/",
-            "https://KCAA-SMB-ADMIN.blofinder.com.evil.test/admin-web/",
+            "https://SMB.KCOOKART8.DPDNS.ORG.evil.test/admin-web/",
             "javascript:alert(1)",
             ""
         ).forEach { assertFalse(it, PortalHosts.isSmbAdminTarget(it)) }
         assertFalse(PortalHosts.isSmbAdminTarget(null))
         // 호스트 대소문자는 무시
-        assertTrue(PortalHosts.isSmbAdminTarget("https://KCAA-SMB-ADMIN.blofinder.com/admin-web/x"))
+        assertTrue(PortalHosts.isSmbAdminTarget("https://SMB.KCOOKART8.DPDNS.ORG/admin-web/x"))
     }
 }

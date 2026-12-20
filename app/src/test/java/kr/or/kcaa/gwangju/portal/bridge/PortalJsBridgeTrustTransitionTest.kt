@@ -43,6 +43,7 @@ class PortalJsBridgeTrustTransitionTest {
         bridge.setPortalAdmin(true)
         trusted = true
         bridge.setPortalAdmin(false)
+        shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(listOf("session:true", "admin:false"), calls)
     }
@@ -51,13 +52,15 @@ class PortalJsBridgeTrustTransitionTest {
     fun portalLinks_areTruncatedAtFourThousandChars() {
         bridge.setPortalLinks("y".repeat(10_000))
         bridge.setPortalLinks("")
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf("links:4000", "links:0"), calls)
     }
 
     @Test
     fun unknownThemeValues_areIgnored() {
-        listOf("", "DARK ", "<script>", "sepia").forEach { bridge.onThemeChange(it) }
-        bridge.onThemeChange("light")
+        listOf("", "<script>", "sepia").forEach { bridge.onThemeChange(it) }
+        bridge.onThemeChange(" Light ") // trim + 대소문자 무시
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf("theme:false"), calls)
     }
 
