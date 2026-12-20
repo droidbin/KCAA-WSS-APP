@@ -27,6 +27,27 @@ object SystemBarTheme {
         else -> null
     }
 
+    const val STORED_LIGHT: String = "light"
+    const val STORED_DARK: String = "dark"
+    const val STORED_SYSTEM: String = "system"
+
+    /**
+     * `SharedPreferences`에 저장된 수동 테마(`light` | `dark` | `system`)를 복원합니다.
+     * `system`·미저장·알 수 없는 값은 모두 null(OS 테마 추종)입니다.
+     */
+    fun parseStoredTheme(stored: String?): Boolean? = when (stored?.trim()?.lowercase(Locale.ROOT)) {
+        STORED_DARK -> true
+        STORED_LIGHT -> false
+        else -> null
+    }
+
+    /** 수동 테마를 저장용 문자열로 변환합니다. null 은 `system`. */
+    fun toStoredTheme(dark: Boolean?): String = when (dark) {
+        true -> STORED_DARK
+        false -> STORED_LIGHT
+        null -> STORED_SYSTEM
+    }
+
     /**
      * 현재 화면 상태(로딩/오류 오버레이 여부, OS 다크모드, 웹 테마 전달값)에 맞는
      * 상태바·내비게이션 바 색상과 아이콘 밝기를 계산합니다.
