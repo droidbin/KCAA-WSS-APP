@@ -10,6 +10,12 @@
         <item name="colorSurface">@color/portal_surface</item>
         <item name="colorOnSurface">@color/text_primary</item>
         <item name="colorOutline">@color/portal_line</item>
+        <item name="colorOnBackground">@color/text_primary</item>
+        <item name="colorSurfaceContainer">@color/portal_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/portal_surface_soft</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorOutlineVariant">@color/portal_line_soft</item>
+        <item name="colorError">@color/text_danger</item>
         <item name="android:windowLightStatusBar">@bool/is_light_theme</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/is_light_theme</item>
         <!-- OEM/시스템 강제 반전 비활성화 (웹 자체 다크 CSS 토큰과 이중 반전 방지) -->

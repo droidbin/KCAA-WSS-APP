@@ -8,7 +8,7 @@
     android:background="@color/portal_background"
     tools:context=".MainActivity">
 
-    <!-- 상태바 영역 (Edge-to-Edge): 웹 화면에서는 포털 헤더 남색, 로딩·오류 화면에서는 밝은 배경 -->
+    <!-- 상태바 영역 (Edge-to-Edge): 웹 화면: 포털 kc-surface(#FFFFFF/#161B22), 로딩·오류 화면: kc-page(#F6F7F9/#0D1117) -->
     <View
         android:id="@+id/statusBarScrim"
         android:layout_width="0dp"
@@ -63,19 +63,25 @@
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
     <!-- 오프라인 / 네트워크 오류 안내 화면 (포털 패널 스타일) -->
-    <LinearLayout
+    <androidx.core.widget.NestedScrollView
         android:id="@+id/errorContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:background="@color/portal_background"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="20dp"
+        android:fillViewport="true"
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/navBarScrim"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/statusBarScrim">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:minHeight="0dp"
+        android:orientation="vertical"
+        android:padding="20dp">
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
@@ -156,7 +162,7 @@
                     android:layout_marginTop="8dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:minHeight="46dp"
+                    android:minHeight="48dp"
                     android:text="@string/action_go_home"
                     android:textColor="@color/text_body"
                     android:textSize="13sp"
@@ -169,6 +175,8 @@
         </com.google.android.material.card.MaterialCardView>
 
     </LinearLayout>
+
+    </androidx.core.widget.NestedScrollView>
 
     <!-- 앱 실행 시 포털 브랜딩 로딩 화면 (Seamless Loading Overlay) -->
     <androidx.constraintlayout.widget.ConstraintLayout
@@ -284,7 +292,7 @@
         app:backgroundTint="@color/portal_surface"
         app:borderWidth="1dp"
         app:elevation="3dp"
-        app:fabCustomSize="44dp"
+        app:fabCustomSize="48dp"
         app:layout_constraintBottom_toTopOf="@id/navBarScrim"
         app:layout_constraintEnd_toEndOf="parent"
         app:maxImageSize="22dp"

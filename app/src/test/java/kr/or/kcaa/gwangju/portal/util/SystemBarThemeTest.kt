@@ -94,6 +94,59 @@ class SystemBarThemeTest {
     }
 
     @Test
+    fun parseStoredTheme_restoresManualThemeAndTreatsOthersAsSystem() {
+        assertEquals(true, SystemBarTheme.parseStoredTheme("dark"))
+        assertEquals(true, SystemBarTheme.parseStoredTheme(" DARK "))
+        assertEquals(false, SystemBarTheme.parseStoredTheme("light"))
+        assertNull(SystemBarTheme.parseStoredTheme("system"))
+        assertNull(SystemBarTheme.parseStoredTheme("garbage"))
+        assertNull(SystemBarTheme.parseStoredTheme(""))
+        assertNull(SystemBarTheme.parseStoredTheme(null))
+    }
+
+    @Test
+    fun toStoredTheme_roundTripsThroughParseStoredTheme() {
+        assertEquals("dark", SystemBarTheme.toStoredTheme(true))
+        assertEquals("light", SystemBarTheme.toStoredTheme(false))
+        assertEquals("system", SystemBarTheme.toStoredTheme(null))
+        for (value in listOf(true, false, null)) {
+            assertEquals(value, SystemBarTheme.parseStoredTheme(SystemBarTheme.toStoredTheme(value)))
+        }
+    }
+
+    @Test
+    fun resolve_restoredManualDarkWinsOverLightOs_onColdStart() {
+        val stored = SystemBarTheme.parseStoredTheme("dark")
+        val appearance = SystemBarTheme.resolve(
+            overlayShown = false,
+            systemDark = false,
+            webDarkOverride = stored
+        )
+        assertEquals(0xFF161B22.toInt(), appearance.statusBarColor)
+        assertFalse(appearance.lightStatusBars)
+    }
+
+    @Test
+    fun resolve_restoredManualLightWinsOverDarkOs_onColdStart() {
+        val stored = SystemBarTheme.parseStoredTheme("light")
+        val appearance = SystemBarTheme.resolve(
+            overlayShown = false,
+            systemDark = true,
+            webDarkOverride = stored
+        )
+        assertEquals(0xFFFFFFFF.toInt(), appearance.statusBarColor)
+        assertTrue(appearance.lightStatusBars)
+    }
+
+    @Test
+    fun systemBarColors_matchPortalSurfaceAndPageTokens() {
+        assertEquals(0xFFFFFFFF.toInt(), SystemBarTheme.LIGHT_STATUS_BAR_COLOR)
+        assertEquals(0xFFF6F7F9.toInt(), SystemBarTheme.LIGHT_NAV_BAR_COLOR)
+        assertEquals(0xFF161B22.toInt(), SystemBarTheme.DARK_STATUS_BAR_COLOR)
+        assertEquals(0xFF0D1117.toInt(), SystemBarTheme.DARK_NAV_BAR_COLOR)
+    }
+
+    @Test
     fun shouldShowSettingsFab_hiddenOnPortalAndModulePagesShownOnlyOnError() {
         assertFalse(
             SystemBarTheme.shouldShowSettingsFab(

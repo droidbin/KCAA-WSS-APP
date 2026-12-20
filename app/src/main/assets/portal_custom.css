@@ -87,7 +87,7 @@ header.top .header-actions {
 
 .top .header-actions .header-admin,
 header.top .header-actions .header-admin {
-    min-height: 44px !important;
+    min-height: 48px !important;
     padding: 0 12px !important;
     white-space: nowrap !important;
 }

@@ -38,6 +38,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -106,6 +107,12 @@ class MainActivity : AppCompatActivity() {
 
     /** 웹 JS 브릿지(`onThemeChange`)가 전달한 테마. 아직 전달 전이면 OS 다크모드를 따릅니다. */
     private var webDarkThemeOverride: Boolean? = null
+
+    /**
+     * 마지막으로 웹이 알려 준 수동 테마(영속). 콜드 스타트 때 로딩/오류 화면과 시스템 바를 OS 테마보다 먼저 맞추는 데 씁니다.
+     * 신뢰하지 않는 페이지로 이동해 [webDarkThemeOverride]가 초기화되어도 저장값은 유지됩니다.
+     */
+    private var storedDarkTheme: Boolean? = null
 
     // 파일/카메라 선택 결과 콜백
     private val fileChooserLauncher = registerForActivityResult(
@@ -190,6 +197,16 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         enableEdgeToEdge()
+        // 저장된 수동 테마를 레이아웃 인플레이트 전에 적용해 로딩/오류 화면의 화이트·다크 플래시를 막습니다.
+        storedDarkTheme = SystemBarTheme.parseStoredTheme(
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_WEB_THEME, null)
+        )
+        webDarkThemeOverride = storedDarkTheme
+        delegate.localNightMode = when (storedDarkTheme) {
+            true -> AppCompatDelegate.MODE_NIGHT_YES
+            false -> AppCompatDelegate.MODE_NIGHT_NO
+            null -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        }
         super.onCreate(savedInstanceState)
 
         loadingStartTime = SystemClock.elapsedRealtime()
@@ -236,6 +253,7 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateSystemBarAppearance(newConfig)
+        applySwipeRefreshColors()
     }
 
     private fun isSystemDarkMode(config: Configuration = resources.configuration): Boolean =
@@ -361,9 +379,15 @@ class MainActivity : AppCompatActivity() {
                 },
                 onBlobFileReady = { uri -> BlobFileOpener.open(this@MainActivity, uri) },
                 onThemeChanged = { dark ->
+                    if (storedDarkTheme != dark) {
+                        storedDarkTheme = dark
+                        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                            .putString(KEY_WEB_THEME, SystemBarTheme.toStoredTheme(dark)).apply()
+                    }
                     if (webDarkThemeOverride != dark) {
                         webDarkThemeOverride = dark
                         updateSystemBarAppearance()
+                        applySwipeRefreshColors()
                     }
                 }
             )
@@ -396,11 +420,19 @@ class MainActivity : AppCompatActivity() {
         binding.swipeRefreshLayout.isEnabled = !isWebModalOpen && binding.webView.scrollY == 0
     }
 
-    private fun setupSwipeRefresh() {
-        binding.swipeRefreshLayout.setColorSchemeResources(
-            R.color.portal_accent,
-            R.color.portal_accent
+    /** 웹 수동 테마(없으면 OS 테마) 기준으로 포털 surface/accent 색을 명시 적용해 다크에서 흰 원형 배경이 보이지 않게 합니다. */
+    private fun applySwipeRefreshColors() {
+        val dark = webDarkThemeOverride ?: isSystemDarkMode()
+        binding.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(
+            if (dark) SystemBarTheme.DARK_STATUS_BAR_COLOR else SystemBarTheme.LIGHT_STATUS_BAR_COLOR
         )
+        binding.swipeRefreshLayout.setColorSchemeColors(
+            if (dark) 0xFF60A5FA.toInt() else 0xFF2563EB.toInt()
+        )
+    }
+
+    private fun setupSwipeRefresh() {
+        applySwipeRefreshColors()
         binding.swipeRefreshLayout.setOnRefreshListener {
             refreshCurrentPage()
         }
@@ -1202,6 +1234,7 @@ class MainActivity : AppCompatActivity() {
         const val CHANNEL_ID = PortalPush.CHANNEL_NOTICE
         private const val TEST_NOTIFICATION_ID = 1001
         private const val PREFS_NAME = "portal_app_prefs"
+        private const val KEY_WEB_THEME = "pref_web_theme_override"
         private const val KEY_PORTAL_LINKS = "portal_links_json"
         private const val KEY_FAB_OFFSET = "settings_fab_offset"
         private const val POPUP_IDLE_TIMEOUT_MS = 60_000L
