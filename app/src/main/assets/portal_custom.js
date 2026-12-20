@@ -17,6 +17,9 @@
     'https://gwangju-hr-migration.pages.dev',
     'https://gwangju-inventory.pages.dev',
   ]);
+
+  // 방어적 깊이: 네이티브는 신뢰 호스트에만 이 스크립트를 주입하지만, 그 외 origin 에서는 아무 것도 하지 않습니다.
+  if (!INTERNAL_ORIGINS.has(location.origin)) return;
   const MODULE_SETTINGS_BTN_ID = 'kc-app-settings-btn';
 
   // 설정 화면의 바로가기 주소: 포털 화면에 같은 링크가 있으면 그 주소를 네이티브에 알려 줍니다.

@@ -134,7 +134,7 @@ class FakeElement {
   }
 }
 
-function createHarness({ origin, initialTheme = '', prefersDark = false, withPwaOpen = false, withThemeToggle = true, exposeAliasBridge = true, session } = {}) {
+function createHarness({ origin, initialTheme = '', prefersDark = false, withPwaOpen = false, withThemeToggle = true, exposeAliasBridge = true, exposePortalBridge = true, session, fetchImpl } = {}) {
   const html = new FakeElement('html');
   if (initialTheme) html.dataset.theme = initialTheme;
   const header = new FakeElement('header', { className: 'kc-header' });
@@ -218,15 +218,16 @@ function createHarness({ origin, initialTheme = '', prefersDark = false, withPwa
     addEventListener: (type, fn) => {
       (winListeners[type] ||= []).push(fn);
     },
-    AndroidPortalBridge: portalBridge,
-    fetch: async url => {
+    fetch: async (url, ...rest) => {
       calls.fetched.push(url);
+      if (fetchImpl) return fetchImpl(url, ...rest);
       if (url === '/api/kcaa/session' && session !== undefined) {
         return { ok: true, json: async () => session };
       }
       return { ok: false, json: async () => ({}) };
     },
   };
+  if (exposePortalBridge) sandbox.AndroidPortalBridge = portalBridge;
   if (exposeAliasBridge) sandbox.AndroidBridge = aliasBridge;
   sandbox.window = sandbox;
 
@@ -394,4 +395,60 @@ test('MainActivity starts PortalPush.sync only through the authenticated-session
   const calls = main.split('\n').filter(line => /PortalPush\.sync\(/.test(line) && !line.trim().startsWith('*'));
   assert.equal(calls.length, 1, 'only the guard may call PortalPush.sync');
   assert.match(main, /if \(portalAuthenticated\) PortalPush\.sync\(this\)/);
+});
+
+// ---- 오프라인/네트워크 오류 및 브릿지 부재 복원력 (Wave 1 보강) ----
+
+const PORTAL = 'https://gwangju-work-portal.pages.dev';
+
+test('session check survives a network error (fetch rejects) and reports nothing', async () => {
+  const h = createHarness({ origin: PORTAL, fetchImpl: async () => { throw new TypeError('Failed to fetch'); } });
+  await flush();
+  assert.deepEqual(h.calls.sessions, []);
+  assert.ok(h.calls.fetched.includes('/api/kcaa/session'));
+});
+
+test('session check ignores non-ok HTTP responses (offline cache miss, 5xx) without reporting', async () => {
+  for (const status of [401, 403, 500, 503]) {
+    const h = createHarness({ origin: PORTAL, fetchImpl: async () => ({ ok: false, status, json: async () => ({ loggedIn: true, kind: 'admin', admin: true }) }) });
+    await flush();
+    assert.deepEqual(h.calls.sessions, [], `status ${status}`);
+  }
+});
+
+test('session check ignores a malformed JSON body (json() throws)', async () => {
+  const h = createHarness({ origin: PORTAL, fetchImpl: async () => ({ ok: true, json: async () => { throw new SyntaxError('Unexpected token <'); } }) });
+  await flush();
+  assert.deepEqual(h.calls.sessions, []);
+});
+
+test('session check never trusts a non-boolean loggedIn value', async () => {
+  for (const loggedIn of ['true', 1, null, {}]) {
+    const h = createHarness({ origin: PORTAL, session: { loggedIn, kind: 'admin', admin: true } });
+    await flush();
+    assert.deepEqual(h.calls.sessions, [], JSON.stringify(loggedIn));
+  }
+});
+
+test('script does not throw when no native bridge exists (plain browser / failed injection)', async () => {
+  const h = createHarness({
+    origin: PORTAL,
+    exposePortalBridge: false,
+    exposeAliasBridge: false,
+    session: { loggedIn: true, kind: 'member', name: 'a', role: 'staff' },
+  });
+  await flush();
+  assert.deepEqual(h.calls.sessions, []);
+  assert.equal(h.calls.openAppSettings, 0);
+});
+
+test('script falls back to AndroidBridge alias when AndroidPortalBridge is absent', () => {
+  const h = createHarness({ origin: 'https://gwangju-orders-migration.pages.dev', exposePortalBridge: false, initialTheme: 'dark' });
+  assert.deepEqual(h.calls.aliasThemes, ['dark']);
+  assert.deepEqual(h.calls.themes, []);
+});
+
+test('native side injects portal_custom.js only on trusted hosts (script itself has no origin guard)', () => {
+  const main = readFileSync(join(root, 'app/src/main/java/kr/or/kcaa/gwangju/portal/MainActivity.kt'), 'utf8');
+  assert.match(main, /private fun injectPortalEnhancements[\s\S]{0,200}if \(!PortalHosts\.isTrusted\(url\)\) return/);
 });
