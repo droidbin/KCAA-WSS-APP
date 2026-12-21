@@ -11,6 +11,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import kr.or.kcaa.gwangju.portal.BuildConfig
 import kr.or.kcaa.gwangju.portal.R
+import kr.or.kcaa.gwangju.portal.session.PortalLogout
 import kr.or.kcaa.gwangju.portal.util.PortalHosts
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -93,6 +94,9 @@ object PortalPush {
     private const val KEY_TOKEN = "fcm_token"
     private const val KEY_SYNC_HASH = "sync_hash"
     private const val KEY_SYNC_AT = "sync_at"
+    private const val KEY_SYNC_SCHEMA = "sync_schema"
+    /** 등록 기록 형식. 1.12.6 이하는 서버가 저장하지 않은(deferred) 응답도 기록했으므로 이 값이 다르면 다시 등록합니다. */
+    private const val SYNC_SCHEMA = 2
     private const val KEY_SERVER_READY = "server_ready"
     private const val KEY_ROLE = "role"
     private const val KEY_TYPE_PREFIX = "type_"
@@ -324,10 +328,13 @@ object PortalPush {
      * 서버에 저장된 이 기기의 상태(`{device, kind, admin, types}`)를 읽습니다. 읽지 못하면 null.
      * 서버가 기기를 지웠으면(FCM 토큰 만료 등) `{"device": false}` 가 옵니다.
      */
-    private fun fetchServerState(context: Context): JSONObject? {
+    private fun fetchServerState(
+        context: Context,
+        connect: (String, String) -> HttpURLConnection = ::open
+    ): JSONObject? {
         var connection: HttpURLConnection? = null
         return try {
-            connection = open(STATE_PATH, "GET").apply {
+            connection = connect(STATE_PATH, "GET").apply {
                 setRequestProperty("Cookie", "$DEVICE_COOKIE=${deviceId(context)}")
             }
             if (connection.responseCode !in 200..299) return null
@@ -433,8 +440,15 @@ object PortalPush {
         notifyStateChanged()
     }
 
-    /** 포털에 저장되었거나 이미 같은 내용이 저장되어 있으면 true */
-    private fun register(context: Context, token: String): Boolean {
+    /**
+     * 포털에 저장되었거나 이미 같은 내용이 저장되어 있으면 true.
+     * 서버가 저장을 미룬 경우(`deferred`)도 true 이지만(수신 설정은 다음 등록 때 함께 보냅니다) 등록 완료로 기록하지 않습니다.
+     */
+    internal fun register(
+        context: Context,
+        token: String,
+        connect: (String, String) -> HttpURLConnection = ::open
+    ): Boolean {
         val payload = JSONObject().apply {
             put("deviceId", deviceId(context))
             put("token", token)
@@ -453,11 +467,12 @@ object PortalPush {
         val store = prefs(context)
         val now = System.currentTimeMillis()
         val recentlySynced = now - store.getLong(KEY_SYNC_AT, 0L) < RESYNC_INTERVAL_MS
-        if (hash == store.getString(KEY_SYNC_HASH, null) && recentlySynced) {
+        val currentSchema = store.getInt(KEY_SYNC_SCHEMA, 0) == SYNC_SCHEMA
+        if (currentSchema && hash == store.getString(KEY_SYNC_HASH, null) && recentlySynced) {
             // 같은 내용이 등록되어 있어도, 서버가 기기를 지웠으면 다시 등록합니다. (가끔만 확인)
             val lastCheck = store.getLong(KEY_STATE_AT, 0L)
             if (now - lastCheck in 0 until STATE_CHECK_INTERVAL_MS) return true
-            val state = fetchServerState(context) ?: return true
+            val state = fetchServerState(context, connect) ?: return true
             store.edit().putLong(KEY_STATE_AT, now).apply()
             if (state.optBoolean("admin", false)) applyServerRole(context, state)
             if (state.optBoolean("device", true)) return true
@@ -468,26 +483,41 @@ object PortalPush {
 
         var connection: HttpURLConnection? = null
         return try {
-            connection = open(REGISTER_PATH, "POST").apply {
+            // 서버는 회원·관리자 세션 쿠키가 있어야 토큰을 저장합니다.
+            val cookie = PortalLogout.buildCookieHeader(
+                CookieManager.getInstance().getCookie(BuildConfig.PORTAL_BASE_URL),
+                deviceId(context)
+            )
+            connection = connect(REGISTER_PATH, "POST").apply {
+                // 세션 쿠키가 다른 주소로 따라가지 않게 합니다.
+                instanceFollowRedirects = false
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Cookie", cookie)
             }
             connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             val status = connection.responseCode
             if (status in 200..299) {
                 val answer = connection.inputStream.bufferedReader().use { it.readText() }
-                // 서버에 FCM 발송 설정이 없으면 등록은 되어도 알림이 오지 않습니다.
-                val serverReady = runCatching { JSONObject(answer).optBoolean("configured", true) }
-                    .getOrDefault(true)
-                val editor = store.edit().putBoolean(KEY_SERVER_READY, serverReady)
-                if (serverReady) {
-                    editor.putString(KEY_SYNC_HASH, hash).putLong(KEY_SYNC_AT, now).putLong(KEY_STATE_AT, now)
-                        .putBoolean(KEY_UNREGISTERED, false)
+                val json = runCatching { JSONObject(answer) }.getOrNull()
+                if (json != null && (json.optBoolean("deferred", false) || !json.optBoolean("registered", true))) {
+                    // 서버가 저장하지 않았습니다. 이전 기록도 지워, 로그인한 뒤 다음 동기화에서 바로 다시 등록합니다.
+                    store.edit().remove(KEY_SYNC_HASH).remove(KEY_SYNC_AT).apply()
+                    Log.w(TAG, "device registration deferred by the portal")
                 } else {
-                    // 등록 완료로 기록하지 않아, 서버가 준비되면 다음 실행 때 다시 확인합니다.
-                    Log.w(TAG, "portal push delivery is not configured on the server")
+                    // 서버에 FCM 발송 설정이 없으면 등록은 되어도 알림이 오지 않습니다.
+                    val serverReady = json?.optBoolean("configured", true) ?: true
+                    val editor = store.edit().putBoolean(KEY_SERVER_READY, serverReady)
+                    if (serverReady) {
+                        editor.putString(KEY_SYNC_HASH, hash).putLong(KEY_SYNC_AT, now).putLong(KEY_STATE_AT, now)
+                            .putInt(KEY_SYNC_SCHEMA, SYNC_SCHEMA)
+                            .putBoolean(KEY_UNREGISTERED, false)
+                    } else {
+                        // 등록 완료로 기록하지 않아, 서버가 준비되면 다음 실행 때 다시 확인합니다.
+                        Log.w(TAG, "portal push delivery is not configured on the server")
+                    }
+                    editor.apply()
                 }
-                editor.apply()
                 setRegisterError(context, "")
                 true
             } else {
