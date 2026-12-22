@@ -67,4 +67,11 @@ object PortalHosts {
 
     fun isTrusted(url: String?): Boolean =
         !url.isNullOrBlank() && isTrusted(runCatching { Uri.parse(url) }.getOrNull())
+
+    /**
+     * 오류 화면에서 다시 시도할 주소. 실패한 주소가 신뢰 포털 도메인일 때만 그대로 쓰고,
+     * 비어 있거나 신뢰할 수 없는 주소(또는 about:blank 등)는 [baseUrl]로 대체합니다.
+     */
+    fun recoveryUrl(failedUrl: String?, baseUrl: String): String =
+        failedUrl?.takeIf { isTrusted(it) } ?: baseUrl
 }

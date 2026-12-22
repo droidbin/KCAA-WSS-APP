@@ -86,6 +86,14 @@ object SystemBarTheme {
         }
     }
 
+    const val SWIPE_REFRESH_ACCENT_LIGHT: Int = 0xFF2563EB.toInt()
+    const val SWIPE_REFRESH_ACCENT_DARK: Int = 0xFF60A5FA.toInt()
+
+    /** 당겨서 새로고침 인디케이터 색: (배경 원, 진행 색). 웹 수동 테마가 없으면 OS 테마를 따릅니다. */
+    fun resolveSwipeRefresh(systemDark: Boolean, webDarkOverride: Boolean?): Pair<Int, Int> =
+        if (webDarkOverride ?: systemDark) DARK_STATUS_BAR_COLOR to SWIPE_REFRESH_ACCENT_DARK
+        else LIGHT_STATUS_BAR_COLOR to SWIPE_REFRESH_ACCENT_LIGHT
+
     /**
      * 우하단 `fabSettings` 노출 여부.
      * 포털 메인 및 모든 내부 모듈(`INTERNAL_ORIGINS`) 화면은 헤더 `.kc-actions` 내 `설정` 버튼을 사용하므로

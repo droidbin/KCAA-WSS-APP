@@ -422,13 +422,9 @@ class MainActivity : AppCompatActivity() {
 
     /** 웹 수동 테마(없으면 OS 테마) 기준으로 포털 surface/accent 색을 명시 적용해 다크에서 흰 원형 배경이 보이지 않게 합니다. */
     private fun applySwipeRefreshColors() {
-        val dark = webDarkThemeOverride ?: isSystemDarkMode()
-        binding.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(
-            if (dark) SystemBarTheme.DARK_STATUS_BAR_COLOR else SystemBarTheme.LIGHT_STATUS_BAR_COLOR
-        )
-        binding.swipeRefreshLayout.setColorSchemeColors(
-            if (dark) 0xFF60A5FA.toInt() else 0xFF2563EB.toInt()
-        )
+        val (background, accent) = SystemBarTheme.resolveSwipeRefresh(isSystemDarkMode(), webDarkThemeOverride)
+        binding.swipeRefreshLayout.setProgressBackgroundColorSchemeColor(background)
+        binding.swipeRefreshLayout.setColorSchemeColors(accent)
     }
 
     private fun setupSwipeRefresh() {
@@ -456,7 +452,7 @@ class MainActivity : AppCompatActivity() {
         }
         val errorShown = binding.errorContainer.visibility == View.VISIBLE
         when {
-            errorShown -> loadPortalUrl(failedMainFrameUrl ?: BuildConfig.PORTAL_BASE_URL)
+            errorShown -> loadPortalUrl(PortalHosts.recoveryUrl(failedMainFrameUrl, BuildConfig.PORTAL_BASE_URL))
             binding.webView.url.isNullOrBlank() -> loadPortalUrl(BuildConfig.PORTAL_BASE_URL)
             else -> binding.webView.reload()
         }
@@ -466,7 +462,14 @@ class MainActivity : AppCompatActivity() {
         binding.btnRetry.setOnClickListener {
             if (isNetworkConnected()) {
                 hideErrorView()
-                binding.webView.reload()
+                // 첫 로드부터 실패해 WebView 에 페이지가 없으면 reload() 는 아무 일도 하지 않으므로 주소를 다시 불러옵니다.
+                val loaded = binding.webView.url
+                if (loaded.isNullOrBlank() || loaded == "about:blank") {
+                    loadPortalUrl(PortalHosts.recoveryUrl(failedMainFrameUrl, BuildConfig.PORTAL_BASE_URL))
+                } else {
+                    hasMainFrameError = false
+                    binding.webView.reload()
+                }
             } else {
                 Toast.makeText(this, R.string.error_network_title, Toast.LENGTH_SHORT).show()
             }
@@ -1008,6 +1011,7 @@ class MainActivity : AppCompatActivity() {
             if (!isCurrentPageTrusted && webDarkThemeOverride != null) {
                 webDarkThemeOverride = null
                 updateSystemBarAppearance()
+                applySwipeRefreshColors()
             } else {
                 updateSettingsFab()
             }
