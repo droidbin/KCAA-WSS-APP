@@ -3,6 +3,8 @@
 요리광주 업무지원포털 모바일 앱의 버전별 변경 사항입니다. 버전 규칙은 `Major.Minor.Patch`이며(자세한 규칙은 [README](README.md#-버전-관리versioning-정책)), 각 버전의 설치 파일은 [GitHub Releases](https://github.com/droidbin/KCAA-WSS-APP/releases)에서 받을 수 있습니다. 항목은 사용자가 체감하는 변화 중심으로 적었습니다.
 
 ## [Unreleased]
+
+## v1.12.7 · 2026-12-23 · 푸시 알림 기기 등록 수정 (versionCode 34)
 - **알림 기기 등록 수정**: 로그인해도 푸시 알림용 기기 등록이 되지 않던 문제를 고쳤습니다. 업데이트하면 다음 동기화 때 다시 등록합니다.
 
 ## v1.12.6 · 2026-12-19 · 다크 모드 로고 가시성 수정 (versionCode 33)
