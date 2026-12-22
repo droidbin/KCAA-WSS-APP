@@ -1006,6 +1006,8 @@ class MainActivity : AppCompatActivity() {
             super.onPageStarted(view, url, favicon)
             isCurrentPageTrusted = PortalHosts.isTrusted(url)
             currentUrl = url
+            // 포털 UI 가 앱 전용 레이아웃(#pwa-open 숨김, 52px 한 줄 헤더)을 첫 렌더부터 적용하도록 가능한 한 일찍 표시
+            if (isCurrentPageTrusted) view.evaluateJavascript(ANDROID_APP_CLASS_SCRIPT, null)
             if (!isCurrentPageTrusted && webDarkThemeOverride != null) {
                 webDarkThemeOverride = null
                 updateSystemBarAppearance()
@@ -1235,6 +1237,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** 포털이 앱 안임을 알 수 있도록 <html> 에 붙이는 클래스 주입 스크립트 (UA `KCAAWssAndroid` 와 별개의 CSS 훅). */
+        private const val ANDROID_APP_CLASS_SCRIPT =
+            "(function(){var e=document.documentElement;if(e)e.classList.add('kc-android-app');})();"
+
         const val CHANNEL_ID = PortalPush.CHANNEL_NOTICE
         private const val TEST_NOTIFICATION_ID = 1001
         private const val PREFS_NAME = "portal_app_prefs"

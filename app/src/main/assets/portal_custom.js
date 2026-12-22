@@ -22,6 +22,22 @@
   if (!INTERNAL_ORIGINS.has(location.origin)) return;
   const MODULE_SETTINGS_BTN_ID = 'kc-app-settings-btn';
 
+  // 앱 안임을 CSS 에 알림: 포털이 html.kc-android-app 에서 #pwa-open(앱 설치)을 숨기고
+  // "요리광주 업무지원포털" 타이틀을 52px 한 줄 헤더에 전부 보여 줄 수 있게 합니다.
+  document.documentElement?.classList?.add('kc-android-app');
+
+  // #pwa-open 이 포털 CSS 로 숨겨진 경우에는 앱이 직접 [설정] 버튼을 주입해야 설정 진입점이 남습니다.
+  function isPwaOpenUsable(el) {
+    if (!el) return false;
+    try {
+      if (typeof getComputedStyle === 'function') {
+        const cs = getComputedStyle(el);
+        if (cs && cs.display === 'none') return false;
+      }
+    } catch (e) { /* 계산 실패 시 사용 가능으로 간주 */ }
+    return true;
+  }
+
   // 설정 화면의 바로가기 주소: 포털 화면에 같은 링크가 있으면 그 주소를 네이티브에 알려 줍니다.
   // (없는 키는 네이티브가 기본 주소를 사용 — 포털 링크가 바뀌어도 앱이 따라감)
   const LINK_MATCHES = {
@@ -62,7 +78,7 @@
 
     const pwaOpen = document.getElementById('pwa-open');
     const existing = document.getElementById(MODULE_SETTINGS_BTN_ID);
-    if (pwaOpen) {
+    if (isPwaOpenUsable(pwaOpen)) {
       if (existing) existing.remove();
       return;
     }
