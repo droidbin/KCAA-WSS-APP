@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -26,7 +27,17 @@ class BlobFileOpenerTest {
 
     @Before
     fun setUp() {
+        clearFileProviderCache()
         shadowOf(MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("pdf", "application/pdf")
+    }
+
+    /**
+     * FileProvider 는 처음 읽은 cacheDir 를 static 으로 기억하는데 Robolectric 은 테스트마다 cacheDir 를 새로 만듭니다.
+     * 비우지 않으면 두 번째 테스트부터 getUriForFile 이 실패합니다.
+     */
+    private fun clearFileProviderCache() {
+        val field = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        (field.get(null) as MutableMap<*, *>).clear()
     }
 
     /** request() 가 페이지에 넘긴 스크립트에서 1회용 토큰을 꺼냅니다. */
