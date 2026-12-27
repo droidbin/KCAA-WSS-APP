@@ -22,9 +22,11 @@ import android.provider.Settings
 import android.util.Base64
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewConfiguration
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -114,11 +116,20 @@ class MainActivity : AppCompatActivity() {
      */
     private var storedDarkTheme: Boolean? = null
 
+    /** 렌더러가 죽어 WebView 를 버린 상태. 이 뒤에는 WebView 를 쓰지 않고 액티비티를 다시 만듭니다. */
+    private var isRendererGone = false
+
     // 파일/카메라 선택 결과 콜백
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val callback = filePathCallback ?: return@registerForActivityResult
+        // 액티비티가 다시 만들어지면 콜백은 사라집니다. 그때 새 WebView 에는 기다리는 입력이 없으므로
+        // 결과를 버리고, 사용자가 첨부 칸을 다시 누르면 새로 고릅니다.
+        val callback = filePathCallback
+        if (callback == null) {
+            cameraPhotoUri = null
+            return@registerForActivityResult
+        }
         var results: Array<Uri>? = null
 
         if (result.resultCode == Activity.RESULT_OK) {
@@ -209,6 +220,9 @@ class MainActivity : AppCompatActivity() {
         }
         super.onCreate(savedInstanceState)
 
+        // 카메라 앱이 떠 있는 동안 다시 만들어져도 촬영 파일 주소를 잃지 않게 복원합니다.
+        cameraPhotoUri = savedInstanceState?.getString(STATE_CAMERA_URI)?.let { Uri.parse(it) }
+
         loadingStartTime = SystemClock.elapsedRealtime()
         splashScreen.setKeepOnScreenCondition { false }
 
@@ -223,6 +237,7 @@ class MainActivity : AppCompatActivity() {
             .getString(KEY_PORTAL_LINKS, "").orEmpty()
         setupWebView()
         PortalPush.applyDeviceCookie(this)
+        PortalPush.retryPendingReset(this)
         setupSwipeRefresh()
         setupErrorView()
         setupBackNavigation()
@@ -230,13 +245,26 @@ class MainActivity : AppCompatActivity() {
         updateSystemBarAppearance()
 
         if (savedInstanceState != null) {
-            binding.webView.restoreState(savedInstanceState)
+            restorePage(savedInstanceState)
         } else {
             loadPortalUrl(resolveInitialUrl(intent))
             // 첫 실행 때 알림 권한을 한 번만 먼저 묻습니다 (Android 13+). 거부한 뒤에는 설정 화면의 [알림 허용]으로만 요청.
             PortalNotifications.askOnFirstRun(this, notificationPermissionLauncher)
             // 런처 아이콘 길게 누르기 → 설정으로 앱이 새로 시작된 경우
             if (intent?.action == ACTION_OPEN_SETTINGS) binding.root.post { openSettings() }
+        }
+    }
+
+    /** 저장된 WebView 상태를 복원하고, 복원할 것이 없으면(렌더러 종료 뒤 등) 보던 주소를 다시 불러옵니다. */
+    private fun restorePage(state: Bundle) {
+        if (binding.webView.restoreState(state) != null) return
+        val url = PortalHosts.recoveryUrl(state.getString(STATE_RECOVERY_URL), BuildConfig.PORTAL_BASE_URL)
+        if (state.getBoolean(STATE_CRASH_LOOP)) {
+            // 연달아 죽는 페이지는 자동으로 열지 않고 사용자가 [다시 시도]를 누르게 합니다.
+            failedMainFrameUrl = url
+            showErrorView()
+        } else {
+            loadPortalUrl(url)
         }
     }
 
@@ -354,6 +382,8 @@ class MainActivity : AppCompatActivity() {
                 // 새로고침은 현재 페이지가 아니라 포털 메인으로 이동
                 onReloadRequested = { loadPortalUrl(BuildConfig.PORTAL_BASE_URL) },
                 onClearCacheRequested = {
+                    portalAuthenticated = false
+                    portalAdmin = false
                     clearCache(true)
                     clearHistory()
                     loadPortalUrl(BuildConfig.PORTAL_BASE_URL)
@@ -399,6 +429,21 @@ class MainActivity : AppCompatActivity() {
 
             // 첨부파일 다운로드 처리
             setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                // blob:·data: 는 DownloadManager 가 받지 못해 앱이 저장해서 엽니다. (앱 캐시라 저장공간 권한 불필요)
+                when (Uri.parse(url).scheme?.lowercase(Locale.ROOT)) {
+                    "blob" -> {
+                        BlobFileOpener.request(binding.webView, Uri.parse(url), PortalJsBridge.BRIDGE_NAME)
+                        return@setDownloadListener
+                    }
+                    "data" -> {
+                        if (isCurrentPageTrusted) {
+                            BlobFileOpener.openDataUrl(this@MainActivity, url, mimeType)
+                        } else {
+                            Toast.makeText(this@MainActivity, R.string.msg_download_failed, Toast.LENGTH_SHORT).show()
+                        }
+                        return@setDownloadListener
+                    }
+                }
                 startDownloadWithStoragePermission {
                     PortalDownloadHelper.enqueueDownload(
                         context = this@MainActivity,
@@ -692,9 +737,12 @@ class MainActivity : AppCompatActivity() {
         PortalLogout.logout(this) { result ->
             runOnUiThread {
                 logoutInProgress = false
+                // 서버가 회수를 확인했으면 화면이 닫혔어도 이 기기의 권한·푸시 등록은 정리합니다.
+                if (result == PortalLogout.Result.SUCCESS && (isDestroyed || isFinishing)) {
+                    PortalPush.onSessionCleared(applicationContext)
+                }
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 if (result == PortalLogout.Result.SUCCESS) {
-                    portalAdmin = false
                     clearSessionAndCache()
                     Toast.makeText(this, R.string.msg_logout_done, Toast.LENGTH_LONG).show()
                 } else {
@@ -709,8 +757,10 @@ class MainActivity : AppCompatActivity() {
     /** 캐시와 로그인 세션을 지우고 포털을 다시 시작합니다. 기기 식별 쿠키는 로그인 정보가 아니므로 다시 심습니다. */
     private fun clearSessionAndCache() {
         portalAuthenticated = false
+        portalAdmin = false
         CookieManager.getInstance().removeAllCookies {
             CookieManager.getInstance().flush()
+            PortalPush.onSessionCleared(this)
             PortalPush.applyDeviceCookie(this)
             binding.webView.clearCache(true)
             binding.webView.clearHistory()
@@ -967,7 +1017,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 렌더러 프로세스가 죽으면 그 WebView 는 다시 쓸 수 없습니다. 화면에서 떼어 없앤 뒤 액티비티를 다시 만듭니다.
+     * (true 를 돌려주지 않으면 앱 프로세스가 함께 종료됩니다.)
+     */
+    private fun recoverFromRendererGone(view: WebView) {
+        if (isRendererGone) return
+        isRendererGone = true
+        isCurrentPageTrusted = false
+        // 대기 중인 첨부·카메라 요청은 죽은 페이지의 것이라 버립니다.
+        filePathCallback = null
+        pendingContentIntent = null
+        pendingWebCameraRequest = null
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.destroy()
+        if (!isFinishing && !isDestroyed) recreate()
+    }
+
     private inner class PortalWebViewClient : WebViewClient() {
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            recoverFromRendererGone(view)
+            return true
+        }
 
         override fun shouldInterceptRequest(
             view: WebView,
@@ -1185,6 +1257,14 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
 
+                // 팝업도 메인 WebView 와 렌더러를 함께 쓸 수 있어, 여기서도 처리했다고 알려야 앱이 종료되지 않습니다.
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    handled = true
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    view.destroy()
+                    return true
+                }
+
                 // blob: 등 shouldOverrideUrlLoading 을 거치지 않는 이동도 여기서 받음
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     if (url != null) route(Uri.parse(url))
@@ -1206,11 +1286,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        binding.webView.saveState(outState)
+        cameraPhotoUri?.let { outState.putString(STATE_CAMERA_URI, it.toString()) }
+        if (isRendererGone) {
+            val now = SystemClock.elapsedRealtime()
+            outState.putString(STATE_RECOVERY_URL, currentUrl)
+            outState.putBoolean(STATE_CRASH_LOOP, lastRendererGoneAt != 0L && now - lastRendererGoneAt < CRASH_LOOP_WINDOW_MS)
+            lastRendererGoneAt = now
+        } else {
+            outState.putString(STATE_RECOVERY_URL, currentUrl)
+            binding.webView.saveState(outState)
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        if (isRendererGone) return
         binding.webView.onResume()
         CookieManager.getInstance().flush()
         // 시스템 설정에서 알림을 바꾸고 돌아온 경우 설정 모달 상태 갱신
@@ -1220,16 +1310,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         CookieManager.getInstance().flush()
-        binding.webView.onPause()
+        if (!isRendererGone) binding.webView.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
         binding.loadingOverlay.animate().cancel()
-        binding.webView.apply {
-            stopLoading()
-            webChromeClient = null
-            destroy()
+        // 화면이 닫히거나 다시 만들어질 때 웹의 파일 입력이 응답을 기다린 채 남지 않게 합니다.
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        if (!isRendererGone) {
+            binding.webView.apply {
+                stopLoading()
+                webChromeClient = null
+                destroy()
+            }
         }
         // 사용자가 앱을 종료한 경우(뒤로가기 등) 승인되지 않은 세션 쿠키 폐기
         if (isFinishing) PortalApp.clearSessionCookies()
@@ -1248,6 +1343,12 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_PORTAL_LINKS = "portal_links_json"
         private const val KEY_FAB_OFFSET = "settings_fab_offset"
         private const val POPUP_IDLE_TIMEOUT_MS = 60_000L
+        private const val STATE_CAMERA_URI = "state_camera_photo_uri"
+        private const val STATE_RECOVERY_URL = "state_recovery_url"
+        private const val STATE_CRASH_LOOP = "state_renderer_crash_loop"
+        private const val CRASH_LOOP_WINDOW_MS = 10_000L
+        /** 마지막 렌더러 종료 시각 (액티비티를 다시 만들어도 프로세스 안에서 유지) */
+        private var lastRendererGoneAt = 0L
         /** 외부 앱으로 넘기는 것을 허용하는 스킴 (그 외 임의 스킴은 차단) */
         private val ALLOWED_EXTERNAL_SCHEMES = setOf("tel", "mailto", "sms", "smsto", "market")
 

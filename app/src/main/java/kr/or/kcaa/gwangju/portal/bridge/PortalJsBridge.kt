@@ -146,6 +146,7 @@ class PortalJsBridge(
     fun clearSessionAndCache() = runTrusted {
         CookieManager.getInstance().removeAllCookies {
             CookieManager.getInstance().flush()
+            PortalPush.onSessionCleared(context)
             // 기기 식별 쿠키는 로그인 정보가 아니므로 다시 심습니다.
             PortalPush.applyDeviceCookie(context)
             onClearCacheRequested()

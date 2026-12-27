@@ -103,6 +103,8 @@ object PortalPush {
     private const val KEY_STATE_AT = "server_state_at"
     private const val KEY_RETRY_AT = "register_retry_at"
     private const val KEY_UNREGISTERED = "unregistered"
+    /** 로그아웃·세션 정리 뒤 서버 기기 등록 해제가 아직 확인되지 않음. 해제되기 전에는 새로 등록하지 않습니다. */
+    private const val KEY_RESET_PENDING = "session_reset_pending"
     private const val KEY_REGISTER_ERROR = "register_error"
     private const val RESYNC_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000
     private const val STATE_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
@@ -229,6 +231,52 @@ object PortalPush {
         }
     }
 
+    /**
+     * 로그아웃·[캐시·세션 정리] 때 호출합니다. 이 기기의 권한을 일반직원으로 바로 내리고 서버 푸시 등록을 해제합니다.
+     * 기기 ID 는 포털 기기 승인에 쓰이므로 바꾸지 않습니다. 해제에 실패하면(오프라인 등) 다음 동기화에서 다시 시도합니다.
+     */
+    fun onSessionCleared(context: Context) {
+        val appContext = context.applicationContext
+        val store = prefs(appContext)
+        val reset = store.edit().putString(KEY_ROLE, DEFAULT_ROLE).remove(KEY_SYNC_HASH).remove(KEY_SYNC_AT)
+        if (isAvailable(appContext)) reset.putBoolean(KEY_RESET_PENDING, true)
+        reset.apply()
+        executor.execute {
+            // 앞서 대기하던 서버 확인이 관리자 역할을 되살렸을 수 있어 같은 실행 순서에서 한 번 더 내립니다.
+            store.edit().putString(KEY_ROLE, DEFAULT_ROLE).apply()
+            finishPendingReset(appContext)
+            notifyStateChanged()
+        }
+    }
+
+    /** 앱 시작 때 호출해, 오프라인 등으로 끝내지 못한 등록 해제를 마저 합니다. */
+    fun retryPendingReset(context: Context) {
+        val appContext = context.applicationContext
+        if (!prefs(appContext).getBoolean(KEY_RESET_PENDING, false)) return
+        executor.execute { finishPendingReset(appContext) }
+    }
+
+    /** 대기 중인 해제가 없거나 방금 끝냈으면 true. (네트워크를 쓰므로 백그라운드에서 호출) */
+    internal fun finishPendingReset(
+        context: Context,
+        connect: (String, String) -> HttpURLConnection = ::open
+    ): Boolean {
+        val store = prefs(context)
+        if (!store.getBoolean(KEY_RESET_PENDING, false)) return true
+        if (!unregister(context, force = true, connect = connect)) return false
+        store.edit().remove(KEY_RESET_PENDING).apply()
+        return true
+    }
+
+    /**
+     * 받은 알림을 표시할지 여부. 수신 설정이 켜져 있고 현재 권한으로 다룰 수 있는 종류여야 합니다.
+     * (서버 해제 전에 도착한 관리자 알림이 로그아웃한 기기에 뜨지 않게 합니다.)
+     */
+    fun shouldDisplay(context: Context, type: String): Boolean {
+        val setting = settingTypeFor(type)
+        return isTypeEnabled(context, setting) && setting in permittedTypes(context)
+    }
+
     /** 서버가 알려 준 관리자 역할(`unified`/`reader`)로 이 기기의 권한을 맞춥니다. 모르는 값은 무시합니다. */
     private fun applyServerRole(context: Context, state: JSONObject) {
         val mapped = when (state.optString("role")) {
@@ -290,7 +338,7 @@ object PortalPush {
         }
         // 기기 알림이 꺼져 있으면 서버 등록을 해제합니다. 다시 켜면 아래에서 새로 등록합니다.
         if (!NotificationManagerCompat.from(appContext).areNotificationsEnabled()) {
-            executor.execute { onResult?.invoke(unregister(appContext)) }
+            executor.execute { onResult?.invoke(finishPendingReset(appContext) && unregister(appContext)) }
             return
         }
         try {
@@ -301,7 +349,7 @@ object PortalPush {
                     } else {
                         prefs(appContext).edit().putString(KEY_TOKEN, token).apply()
                         executor.execute {
-                            val saved = register(appContext, token)
+                            val saved = finishPendingReset(appContext) && register(appContext, token)
                             onResult?.invoke(saved)
                         }
                     }
@@ -405,12 +453,16 @@ object PortalPush {
      * 이미 해제했으면 다시 보내지 않습니다. 해제하면 다음 등록이 반드시 서버로 가도록 등록 기록을 지웁니다.
      * 해제 API가 없는 서버(404/405)이면 등록 기록을 그대로 두고, 서버가 `notificationsEnabled` 로 발송을 거릅니다.
      */
-    private fun unregister(context: Context): Boolean {
+    private fun unregister(
+        context: Context,
+        force: Boolean = false,
+        connect: (String, String) -> HttpURLConnection = ::open
+    ): Boolean {
         val store = prefs(context)
-        if (store.getBoolean(KEY_UNREGISTERED, false)) return true
+        if (!force && store.getBoolean(KEY_UNREGISTERED, false)) return true
         var connection: HttpURLConnection? = null
         return try {
-            connection = open(REGISTER_PATH, "DELETE").apply {
+            connection = connect(REGISTER_PATH, "DELETE").apply {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
             }
@@ -423,7 +475,8 @@ object PortalPush {
                 true
             } else {
                 Log.w(TAG, "device unregistration failed: HTTP $status")
-                false
+                // 해제 API 가 없는 서버라면 다시 시도해도 같으므로, 세션 정리 뒤의 새 등록을 막지 않습니다.
+                force && (status == 404 || status == 405)
             }
         } catch (e: Exception) {
             Log.w(TAG, "device unregistration failed: ${e.message}")

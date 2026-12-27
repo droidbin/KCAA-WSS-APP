@@ -31,6 +31,8 @@ class PortalMessagingService : FirebaseMessagingService() {
         val type = data["type"].orEmpty()
         // 모르는 종류는 공지 설정·공지 채널을 따릅니다.
         if (!PortalPush.isTypeEnabled(this, PortalPush.settingTypeFor(type))) return
+        // 로그아웃 등으로 권한이 내려간 기기에는 관리자 알림을 띄우지 않습니다.
+        if (!PortalPush.shouldDisplay(this, type)) return
 
         val title = data["title"]?.takeIf { it.isNotBlank() }
             ?: message.notification?.title

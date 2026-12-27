@@ -1,9 +1,12 @@
 package kr.or.kcaa.gwangju.portal.util
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
@@ -13,9 +16,11 @@ import kr.or.kcaa.gwangju.portal.BuildConfig
 import kr.or.kcaa.gwangju.portal.R
 import org.json.JSONObject
 import java.io.File
+import java.net.URLDecoder
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * 웹이 window.open(blob:...) 으로 여는 파일(수료증·증명서 PDF 등)을 앱에서 보여 줍니다.
@@ -32,6 +37,7 @@ object BlobFileOpener {
     private const val MAX_BYTES = 30 * 1024 * 1024
     private const val TOKEN_TTL_MS = 2 * 60 * 1000L
 
+    private val ioExecutor = Executors.newSingleThreadExecutor()
     private val pendingTokens = ConcurrentHashMap<String, Long>()
 
     /** blob 주소의 원래 출처가 포털 허용 도메인인지 (blob:https://host/uuid) */
@@ -74,16 +80,36 @@ object BlobFileOpener {
      */
     fun saveFromBridge(context: Context, token: String, dataUrl: String, mimeType: String): Uri? {
         if (pendingTokens.remove(token) == null) return null
+        return saveDataUrl(context, dataUrl, mimeType)
+    }
+
+    /**
+     * data: URL 을 앱 캐시에 저장하고 FileProvider 주소를 돌려줍니다. 실패하면 null.
+     * MIME 형식을 따로 받지 못하면 data: URL 에 적힌 형식을 씁니다. base64 가 아니면 퍼센트 디코딩합니다.
+     */
+    fun saveDataUrl(context: Context, dataUrl: String, mimeType: String? = null): Uri? {
         if (dataUrl.isEmpty()) return null
         val comma = dataUrl.indexOf(',')
         if (!dataUrl.startsWith("data:") || comma < 0) return null
-        // base64 4글자 = 3바이트
-        if ((dataUrl.length - comma) / 4L * 3L > MAX_BYTES) return null
+        val meta = dataUrl.substring("data:".length, comma)
+        val isBase64 = meta.substringAfterLast(';').trim().equals("base64", ignoreCase = true)
+        val encodedLength = dataUrl.length - comma - 1L
+        // base64 4글자 = 3바이트, 퍼센트 인코딩은 최대 3글자 = 1바이트
+        if (encodedLength > (if (isBase64) MAX_BYTES / 3L * 4L + 4L else MAX_BYTES * 3L)) return null
 
-        val bytes = runCatching { Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT) }
-            .getOrNull() ?: return null
+        val bytes = runCatching {
+            val body = dataUrl.substring(comma + 1)
+            if (isBase64) {
+                Base64.decode(body, Base64.DEFAULT)
+            } else {
+                // 바이트를 1:1 로 다루려고 Latin-1 을 거칩니다. URLDecoder 는 '+' 를 공백으로 바꾸므로 먼저 보호합니다.
+                val latin1 = String(body.toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+                URLDecoder.decode(latin1.replace("+", "%2B"), "ISO-8859-1").toByteArray(Charsets.ISO_8859_1)
+            }
+        }.getOrNull() ?: return null
+        if (bytes.size > MAX_BYTES) return null
 
-        val mime = normalizeMime(mimeType, bytes)
+        val mime = normalizeMime(mimeType?.takeIf { it.isNotBlank() } ?: meta, bytes)
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
         val dir = File(context.cacheDir, SHARED_DIR).apply { mkdirs() }
         // 이전에 연 파일은 정리 (뷰어가 읽고 있을 수 있어 1시간 지난 것만)
@@ -95,6 +121,18 @@ object BlobFileOpener {
             file.writeBytes(bytes)
             FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
         }.getOrNull()
+    }
+
+    /** 다운로드 요청으로 들어온 data: URL 을 백그라운드에서 저장한 뒤 뷰어로 엽니다. */
+    fun openDataUrl(context: Context, dataUrl: String, mimeType: String?) {
+        val appContext = context.applicationContext
+        ioExecutor.execute {
+            val uri = saveDataUrl(appContext, dataUrl, mimeType)
+            Handler(Looper.getMainLooper()).post {
+                // 화면이 닫힌 뒤에는 뷰어를 띄우지 않습니다.
+                if ((context as? Activity)?.isDestroyed != true) open(context, uri)
+            }
+        }
     }
 
     fun mimeOf(context: Context, uri: Uri): String =
