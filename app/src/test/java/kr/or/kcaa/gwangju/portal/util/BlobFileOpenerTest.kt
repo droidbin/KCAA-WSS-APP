@@ -48,6 +48,29 @@ class BlobFileOpenerTest {
     }
 
     @Test
+    fun saveDataUrl_takesTheMimeTypeFromTheUrlWhenNoneIsGiven() {
+        val uri = BlobFileOpener.saveDataUrl(context, dataUrl.replace("application/octet-stream", "application/pdf"), "")
+
+        assertNotNull(uri)
+        assertEquals("pdf", File(context.cacheDir, "shared").listFiles()!!.single().extension)
+    }
+
+    @Test
+    fun saveDataUrl_percentDecodesNonBase64Payloads() {
+        assertNotNull(BlobFileOpener.saveDataUrl(context, "data:text/csv;charset=utf-8,a+b%2C%ED%95%9C%FF,글"))
+
+        val expected = "a+b,한".toByteArray() + 0xFF.toByte() + ",글".toByteArray()
+        assertArrayEquals(expected, File(context.cacheDir, "shared").listFiles()!!.single().readBytes())
+    }
+
+    @Test
+    fun saveDataUrl_rejectsMalformedInput() {
+        assertNull(BlobFileOpener.saveDataUrl(context, "data:text/plain,%zz"))
+        assertNull(BlobFileOpener.saveDataUrl(context, "data:text/plain"))
+        assertNull(BlobFileOpener.saveDataUrl(context, "https://gwangju-work-portal.pages.dev/a.pdf"))
+    }
+
+    @Test
     fun saveFromBridge_rejectsATokenTheAppDidNotIssue() {
         assertNull(BlobFileOpener.saveFromBridge(context, "forged", dataUrl, "application/pdf"))
     }

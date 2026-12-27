@@ -22,7 +22,7 @@ class PortalPushRegisterTest {
     private val store = context.getSharedPreferences("portal_push_prefs", Context.MODE_PRIVATE)
     private val requests = mutableListOf<FakeConnection>()
 
-    private class FakeConnection(private val answer: String) :
+    private class FakeConnection(private val answer: String, private val status: Int = 200) :
         HttpURLConnection(URL("https://portal.invalid/")) {
         val headers = mutableMapOf<String, String>()
         override fun setRequestProperty(key: String, value: String) {
@@ -33,7 +33,7 @@ class PortalPushRegisterTest {
         override fun usingProxy() = false
         override fun getOutputStream() = ByteArrayOutputStream()
         override fun getInputStream() = answer.byteInputStream()
-        override fun getResponseCode() = 200
+        override fun getResponseCode() = status
     }
 
     private fun register(answer: String = OK): Boolean =
@@ -112,6 +112,38 @@ class PortalPushRegisterTest {
 
         assertEquals(listOf("POST", "POST"), requests.map { it.requestMethod })
         assertEquals(2, store.getInt("sync_schema", 0))
+    }
+
+    private fun finishReset(status: Int): Boolean =
+        PortalPush.finishPendingReset(context) { _, method ->
+            FakeConnection(OK, status).also {
+                it.requestMethod = method
+                requests.add(it)
+            }
+        }
+
+    @Test
+    fun pendingReset_staysUntilTheServerConfirmsTheUnregistration() {
+        store.edit().putBoolean("session_reset_pending", true).putBoolean("unregistered", true).commit()
+
+        assertFalse(finishReset(500))
+        assertTrue(store.getBoolean("session_reset_pending", false))
+
+        assertTrue(finishReset(200))
+        assertFalse(store.contains("session_reset_pending"))
+        // 이전에 해제한 기록이 있어도 다시 보냅니다.
+        assertEquals(listOf("DELETE", "DELETE"), requests.map { it.requestMethod })
+
+        assertTrue(finishReset(200))
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun pendingReset_doesNotBlockRegistrationOnAServerWithoutTheDeleteApi() {
+        store.edit().putBoolean("session_reset_pending", true).commit()
+
+        assertTrue(finishReset(404))
+        assertFalse(store.contains("session_reset_pending"))
     }
 
     private companion object {

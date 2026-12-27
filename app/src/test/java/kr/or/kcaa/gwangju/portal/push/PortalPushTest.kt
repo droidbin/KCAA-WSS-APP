@@ -31,6 +31,28 @@ class PortalPushTest {
     }
 
     @Test
+    fun onSessionCleared_dropsTheAdminRoleAndKeepsTheDeviceId() {
+        val id = PortalPush.deviceId(context)
+        setStoredRole("super_admin")
+
+        PortalPush.onSessionCleared(context)
+
+        assertEquals("staff", PortalPush.role(context))
+        assertEquals(id, PortalPush.deviceId(context))
+    }
+
+    @Test
+    fun shouldDisplay_hidesAdminTypesFromStaff() {
+        assertTrue(PortalPush.shouldDisplay(context, "order"))
+        assertTrue(PortalPush.shouldDisplay(context, "future"))
+        assertFalse(PortalPush.shouldDisplay(context, "orderAdmin"))
+
+        setStoredRole("admin")
+        assertTrue(PortalPush.shouldDisplay(context, "orderAdmin"))
+        assertFalse(PortalPush.shouldDisplay(context, "opsAdmin"))
+    }
+
+    @Test
     fun unknownTypesFallBackToNotice() {
         assertEquals(PortalPush.CHANNEL_NOTICE, PortalPush.channelFor("future"))
         assertEquals("notice", PortalPush.settingTypeFor("future"))
